@@ -30,6 +30,11 @@ if (!CTB.computeSignal) console.error('❌ analysis.js লোড হয়নি
 
 const setStatus=(id,t,ok=true)=>{const e=$(id); if(e){e.textContent=t; e.className=ok?'good-status':'bad-status';}};
 const persist=()=>{ try{ localStorage.setItem('ctb-journal',JSON.stringify(journal)); localStorage.setItem('ctb-watchlist',JSON.stringify(watchlist)); localStorage.setItem('ctb-alerts',JSON.stringify(alerts)); localStorage.setItem('ctb-settings',JSON.stringify(settings)); }catch(e){} scheduleCloudSave(); };
+function applyLanguage(l){
+  l=(l==='en')?'en':'bn'; settings.language=l; persist();
+  if(window.CTBI18n) CTBI18n.setLang(l); else document.documentElement.lang=l;
+  loadTradingView(); if(window.CTBPos) CTBPos.rerender();
+}
 const tvInterval = i => ({'5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'}[i]||'15');
 const normSymbol = s => { s=String(s).toUpperCase().replace(/[^A-Z0-9]/g,''); return s.endsWith('USDT')?s:s+'USDT'; };
 const download = (name,text,type) => { const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type})); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); };
@@ -106,7 +111,7 @@ let tvLoading=false, tvMode='iframe';
 try{ const m=localStorage.getItem('ctb-tvmode'); if(m==='script'||m==='iframe') tvMode=m; }catch(e){}
 function tvIframeUrl(){
   const light=settings.theme==='light';
-  const q=new URLSearchParams({frameElementId:'tradingview_chart',symbol:EXCH[EX].tv+':'+selectedSymbol+'.P',interval:tvInterval(selectedInterval),hidesidetoolbar:'0',symboledit:'0',saveimage:'1',toolbarbg:light?'f1f3f6':'161a1e',studies:'[]',theme:light?'light':'dark',style:'1',timezone:'Asia/Muscat',withdateranges:'1',locale:'en'});
+  const q=new URLSearchParams({frameElementId:'tradingview_chart',symbol:EXCH[EX].tv+':'+selectedSymbol+'.P',interval:tvInterval(selectedInterval),hidesidetoolbar:'0',symboledit:'0',saveimage:'1',toolbarbg:light?'f1f3f6':'161a1e',studies:'[]',theme:light?'light':'dark',style:'1',timezone:'Asia/Muscat',withdateranges:'1',locale:(settings.language==='en'?'en':'bn_BD')});
   return 'https://s.tradingview.com/widgetembed/?'+q.toString();
 }
 function ensureTV(){
@@ -119,14 +124,14 @@ function ensureTV(){
 function loadTradingView(){
   const box=$('tradingview_chart');
   $('chart-symbol-label').textContent=selectedSymbol.replace('USDT','')+'/USDT · '+selectedInterval;
-  const key=selectedSymbol+'|'+selectedInterval+'|'+settings.theme+'|'+tvMode+'|'+EX;
+  const key=selectedSymbol+'|'+selectedInterval+'|'+settings.theme+'|'+tvMode+'|'+EX+'|'+settings.language;
   if(key!==tvKey||!box.firstChild){
     if(tvMode==='iframe'){
       tvKey=key; box.innerHTML='';
       const f=document.createElement('iframe'); f.src=tvIframeUrl(); f.title='TradingView chart'; f.referrerPolicy='strict-origin-when-cross-origin'; f.setAttribute('allowfullscreen','');
       f.setAttribute('sandbox','allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms'); box.appendChild(f);
     } else if(typeof TradingView==='undefined'){ box.innerHTML='<div class="empty">চার্ট লোড হচ্ছে…</div>'; ensureTV(); }
-    else { tvKey=key; box.innerHTML=''; try{ new TradingView.widget({autosize:true,symbol:EXCH[EX].tv+':'+selectedSymbol+'.P',interval:tvInterval(selectedInterval),timezone:'Asia/Muscat',theme:settings.theme==='light'?'light':'dark',style:'1',locale:'en',container_id:'tradingview_chart'}); }catch(e){ box.innerHTML='<div class="empty">চার্ট লোড ব্যর্থ</div>'; } }
+    else { tvKey=key; box.innerHTML=''; try{ new TradingView.widget({autosize:true,symbol:EXCH[EX].tv+':'+selectedSymbol+'.P',interval:tvInterval(selectedInterval),timezone:'Asia/Muscat',theme:settings.theme==='light'?'light':'dark',style:'1',locale:(settings.language==='en'?'en':'bn_BD'),container_id:'tradingview_chart'}); }catch(e){ box.innerHTML='<div class="empty">চার্ট লোড ব্যর্থ</div>'; } }
   }
   updateEMA();
 }
@@ -148,12 +153,12 @@ function selectSymbol(symbol){
   selectedSymbol=normSymbol(symbol); settings.symbol=selectedSymbol; persist();
   syncFollowers();
   if(!wsSet.has(selectedSymbol.toLowerCase()+'@ticker')) connectSocket();
-  loadTradingView(); runAll();
+  loadTradingView(); syncOverlay(); if(window.CTBPos) CTBPos.setSymbol(selectedSymbol,selectedInterval); runAll();
 }
 function changeInterval(tf){
   selectedInterval=tf; settings.interval=tf; persist();
   document.querySelectorAll('#timeframes button').forEach(b=>b.classList.toggle('active',b.dataset.interval===tf));
-  syncFollowers(); loadTradingView(); runAll();
+  syncFollowers(); loadTradingView(); if(window.CTBPos) CTBPos.setSymbol(selectedSymbol,selectedInterval); runAll();
 }
 // Crypto majors (fixed list) — avoids Bybit's stock/ETF/commodity perpetuals (NVDA, QQQ, XAU...) that trade with market-hours gaps
 const MAJORS=['BTCUSDT','ETHUSDT','SOLUSDT','XRPUSDT','DOGEUSDT','BNBUSDT','ADAUSDT','AVAXUSDT','LINKUSDT','SUIUSDT','NEARUSDT','HYPEUSDT','LTCUSDT','BCHUSDT','DOTUSDT','TRXUSDT','ARBUSDT','OPUSDT','APTUSDT','ENAUSDT','WLDUSDT','INJUSDT','AAVEUSDT','UNIUSDT','TONUSDT','FILUSDT','ATOMUSDT','ETCUSDT','TAOUSDT','1000PEPEUSDT'];
@@ -264,7 +269,7 @@ function connectBybitSocket(){
       const s=m.data.symbol||m.topic.slice(8), st=byState.get(s)||{}; Object.assign(st,m.data); byState.set(s,st);
       if(st.lastPrice===undefined) return;
       const row={symbol:s,lastPrice:+st.lastPrice,change:+st.price24hPcnt*100,quoteVolume:+st.turnover24h};
-      tickers.set(s,row); checkAlerts(row); scheduleRender();
+      tickers.set(s,row); checkAlerts(row); if(window.CTBPos) CTBPos.tick(s,row.lastPrice); scheduleRender();
     };
     ws.onerror=()=>setStatus('binance-status','Polling Active');
     ws.onclose=()=>{ clearInterval(byTimer); reconnectTimer=setTimeout(connectSocket,10000); };
@@ -282,7 +287,7 @@ function connectBinanceSocket(){
       let m; try{m=JSON.parse(ev.data);}catch(_){return;}
       const d=m.data||m; if(!d||!d.s||!d.c) return;
       const row={symbol:d.s,lastPrice:+d.c,change:+d.P,quoteVolume:+d.q};
-      tickers.set(row.symbol,row); checkAlerts(row); scheduleRender();
+      tickers.set(row.symbol,row); checkAlerts(row); if(window.CTBPos) CTBPos.tick(row.symbol,row.lastPrice); scheduleRender();
     };
     ws.onerror=()=>setStatus('binance-status','Polling Active');
     ws.onclose=()=>{reconnectTimer=setTimeout(connectSocket,10000);};
@@ -333,7 +338,7 @@ function sessionLabel(d){ const n=d||new Date(), m=((n.getUTCHours()+4)%24)*60+n
 function addAutoJournal(data,body){
   const fill=Number(data.fill)||Number(data.mark)||0, sl=Number(data.sl), qty=Number(data.qty);
   const risk=(fill>0&&sl>0&&qty>0)?Math.abs(qty*(fill-sl)):0;   // $ at risk if the stop is hit
-  const row={id:Date.now(),date:new Date().toISOString().slice(0,10),symbol:data.symbol,side:(data.side==='SELL'?'Short':'Long'),setup:(($('tr-setup')&&$('tr-setup').value.trim())||'Manual (Trade Panel)').slice(0,60),pnl:0,open:true,ex:EX,env:(body&&body.env)||'',ts:Number(data.ts)||Date.now(),risk:+risk.toFixed(4),session:sessionLabel(),note:($('tr-note')?$('tr-note').value.trim():'').slice(0,200)};
+  const row={id:Date.now(),date:new Date().toISOString().slice(0,10),symbol:data.symbol,side:(data.side==='SELL'?'Short':'Long'),setup:(($('tr-setup')&&$('tr-setup').value.trim())||'Manual (Trade Panel)').slice(0,60),pnl:0,open:true,ex:EX,env:(body&&body.env)||'',ts:Number(data.ts)||Date.now(),risk:+risk.toFixed(4),sl:sl>0?sl:undefined,tp:(body&&Number(body.tp)>0)?Number(body.tp):undefined,lev:(body&&Number(body.leverage)>0)?Number(body.leverage):undefined,qty:qty>0?qty:undefined,session:sessionLabel(),note:($('tr-note')?$('tr-note').value.trim():'').slice(0,200)};
   journal.push(row); return row;
 }
 function closeJournalTrade(t,pnl){ t.pnl=pnl; t.open=false; const r=rOf(pnl,t.risk); if(r!==undefined) t.rMultiple=+r.toFixed(3); }
@@ -404,7 +409,7 @@ function switchExchange(v){
   if(!EXCH[v]||v===EX) return;
   EX=v; settings.exchange=v; persist();
   tickers.clear(); marketRows=[]; lastSMC=null; lastMTF=null; lastFund=null; tvKey='';
-  applyExchangeLabels(); ['tr-bal','tr-avail','tr-count'].forEach(i=>{ const e=$(i); if(e) e.textContent='—'; }); $('tr-table').innerHTML='<tr><td colspan="6" class="empty">Refresh চাপুন।</td></tr>'; if(user&&$('trade-panel').style.display!=='none') refreshTrade(); setStatus('binance-status','সংযোগ হচ্ছে…'); setStatus('market-status','সংযোগ হচ্ছে…');
+  overlayPositions=[]; syncOverlay(); if(window.CTBPos) CTBPos.setSymbol(selectedSymbol,selectedInterval); applyExchangeLabels(); ['tr-bal','tr-avail','tr-count'].forEach(i=>{ const e=$(i); if(e) e.textContent='—'; }); $('tr-table').innerHTML='<tr><td colspan="6" class="empty">Refresh চাপুন।</td></tr>'; if(user&&$('trade-panel').style.display!=='none') refreshTrade(); setStatus('binance-status','সংযোগ হচ্ছে…'); setStatus('market-status','সংযোগ হচ্ছে…');
   $('market-table').innerHTML='<tr><td colspan="5" class="empty">ডেটা আসছে…</td></tr>';
   wsSet=new Set(); connectSocket(); fetchMarket(); selectSymbol(selectedSymbol);
   toast('Exchange: '+EXCH[EX].name);
@@ -724,7 +729,7 @@ function updateKillZones(){
   S.forEach(([id,a,b,on,off])=>{ const act=m>=a&&m<b, el=$(id); if(!el) return; el.textContent=act?`${on} · শেষ ${hm(b-m)}`:`${off} · শুরু ${hm((a-m+1440)%1440)}`; el.className=act?'green':'muted'; if(act) active.push(id.replace('sess-','')); });
   const now=$('sess-now'); if(now) now.textContent=`ওমান (GST): ${String(g).padStart(2,'0')}:${String(n.getUTCMinutes()).padStart(2,'0')} · সক্রিয়: ${active.length?active.join(' + ').toUpperCase():'কোনো সেশন নয়'}`;
 }
-function applyTheme(){ document.documentElement.dataset.theme=settings.theme; const m=document.querySelector('meta[name=theme-color]'); if(m) m.content=settings.theme==='light'?'#f4f5f7':'#0b0e11'; }
+function applyTheme(){ document.documentElement.dataset.theme=settings.theme; const m=document.querySelector('meta[name=theme-color]'); if(m) m.content=settings.theme==='light'?'#f4f5f7':'#0b0e11'; if(window.CTBPos) CTBPos.setTheme(settings.theme); }
 
 /* ---------- AUTOPILOT ---------- */
 let apWorker=null, apTimer=null, apRunning=false, apRoundActive=false;
@@ -1115,16 +1120,17 @@ function setupEvents(){
     settings.ltfConfirm=!!$('setting-ltf').checked; settings.liveConfirm=!!$('setting-live-confirm').checked;
     settings.symbol=$('setting-symbol').value; settings.refresh=+$('setting-refresh').value||30000; settings.language=$('setting-language').value; persist();
     syncBalanceUI();
-    document.documentElement.lang=settings.language; selectSymbol(settings.symbol);
+    applyLanguage(settings.language); selectSymbol(settings.symbol);
     clearInterval(refreshTimer); refreshTimer=setInterval(fetchMarket,settings.refresh); alert('সেভ হয়েছে।');
   });
   $('settings-reset').addEventListener('click',()=>{
     if(!confirm('সব সেটিংস রিসেট করবেন?')) return;
     settings={balance:0,symbol:'BTCUSDT',language:'bn',refresh:30000,theme:'dark',apAutoAlert:true}; persist(); applyTheme();
-    $('setting-balance').value=0; selectSymbol('BTCUSDT'); $('setting-language').value='bn'; $('setting-refresh').value='30000'; alert('রিসেট সম্পন্ন।');
+    $('setting-balance').value=0; selectSymbol('BTCUSDT'); $('setting-language').value='bn'; applyLanguage('bn'); $('setting-refresh').value='30000'; alert('রিসেট সম্পন্ন।');
   });
   $('theme-toggle').addEventListener('click',()=>{ settings.theme=settings.theme==='light'?'dark':'light'; persist(); applyTheme(); loadTradingView(); });
-  $('lang-toggle').addEventListener('click',()=>{ settings.language=settings.language==='bn'?'en':'bn'; $('setting-language').value=settings.language; document.documentElement.lang=settings.language; persist(); });
+  $('lang-toggle').addEventListener('click',()=>{ applyLanguage(settings.language==='bn'?'en':'bn'); });
+  $('setting-language').addEventListener('change',e=>applyLanguage(e.target.value));
 }
 
 /* ---------- Supabase Auth + Cloud Sync ---------- */
@@ -1145,7 +1151,7 @@ function scheduleCloudSave(){ if(!sb||!user) return; clearTimeout(saveTimer); sa
 function applyState(){
   applyTheme(); renderJournal(); renderWatchlist(); renderAlerts();
   $('setting-balance').value=settings.balance; $('setting-ltf').checked=!!settings.ltfConfirm; $('setting-live-confirm').checked=!!settings.liveConfirm; syncBalanceUI();
-  $('setting-refresh').value=String(settings.refresh); $('setting-language').value=settings.language; connectSocket();
+  $('setting-refresh').value=String(settings.refresh); $('setting-language').value=settings.language; if(window.CTBI18n&&CTBI18n.getLang()!==settings.language&&(settings.language==='bn'||settings.language==='en')){ CTBI18n.setLang(settings.language); loadTradingView(); } connectSocket();
 }
 async function cloudPull(){
   if(!sb||!user||pulling||saveTimer) return; pulling=true; lastPull=Date.now();
@@ -1549,6 +1555,39 @@ async function trStatus(){
     $('tr-live-state').innerHTML=`<b class="${s.liveEnabled?'green':'red'}">${safe(nm)} LIVE: ${s.liveEnabled?'চালু':'বন্ধ'}</b>${s.liveConfigured?'':' · <b class="red">LIVE Key নেই</b>'}<br>আপনার সীমা: ঝুঁকি ≤ ${safe(l.maxRiskPct)}% · লিভ ≤ ${safe(l.maxLeverage)}x · মূল্য ${l.maxNotional>0?'≤ $'+safe(l.maxNotional):'সীমাহীন'} · পজিশন ${l.maxPositions>0?'≤ '+safe(l.maxPositions):'সীমাহীন'} · দিনে ${l.maxTradesPerDay>0?'≤ '+safe(l.maxTradesPerDay):'সীমাহীন'} · দৈনিক লস ${l.dailyLossPct>0?safe(l.dailyLossPct)+'%':'বন্ধ'} · SL ≥ ${safe(l.minSlPct)}%`;
   }catch(e){ if(live) $('tr-live-state').textContent=e.message; else $('tr-key-state').textContent=e.message; }
 }
+
+// ---- position overlay (VISUAL ONLY: reads positions already fetched by refreshTrade; never sends/cancels orders) ----
+let chartView='tv', overlayPositions=[];
+function buildOverlayPositions(rows,env){
+  const out=[];
+  (Array.isArray(rows)?rows:[]).forEach(p=>{
+    const amt=Number(p.amt), entry=Number(p.entry); if(!p||!p.symbol||!Number.isFinite(amt)||amt===0||!(entry>0)) return;
+    const side=amt>0?'long':'short';
+    // SL/TP/leverage: use the exchange payload if it has them, otherwise the app's own auto-journal row for that real order. Never invented.
+    const j=[...journal].reverse().find(t=>t&&t.open&&t.symbol===p.symbol&&t.ex===EX&&(!t.env||t.env===env)&&((t.side==='Long')===(side==='long')));
+    const num=v=>{ const n=Number(v); return n>0?n:0; };
+    const sl=num(p.sl??p.stopLoss??p.stop_loss)||(j?num(j.sl):0), tp=num(p.tp??p.takeProfit??p.take_profit)||(j?num(j.tp):0), lev=num(p.leverage??p.lev)||(j?num(j.lev):0);
+    const live=tickers.get(p.symbol), mark=(live&&live.lastPrice>0)?live.lastPrice:(Number(p.mark)||entry);
+    const idx=p.positionIdx??p.positionSide??p.posSide??'';
+    out.push({key:p.symbol+'|'+side+'|'+idx,symbol:p.symbol,side,qty:Math.abs(amt),entry,mark,pnl:Number.isFinite(Number(p.pnl))?Number(p.pnl):(mark-entry)*amt,lev,sl,tp});
+  });
+  return out;
+}
+function syncOverlay(){
+  const n=overlayPositions.filter(p=>p.symbol===selectedSymbol).length, c=$('pos-view-count'); if(c) c.textContent=overlayPositions.length?'('+n+'/'+overlayPositions.length+')':'';
+  if(window.CTBPos) CTBPos.setPositions(overlayPositions);
+}
+function setChartView(v){
+  chartView=v; const tv=$('tradingview_chart'), pc=$('pos-chart'), b=$('pos-view-toggle'); if(!tv||!pc) return;
+  tv.style.display=v==='pos'?'none':''; pc.classList.toggle('on',v==='pos'); b.classList.toggle('active',v==='pos');
+  if(window.CTBPos){ if(v==='pos'){ CTBPos.setSymbol(selectedSymbol,selectedInterval); CTBPos.show(); } else CTBPos.hide(); }
+}
+function initOverlay(){
+  const b=$('pos-view-toggle'); if(!b||!window.CTBPos) return;
+  CTBPos.init({container:$('pos-chart'),getKlines:(sym,tf)=>klines(sym,tf,500),theme:settings.theme,t:(k)=>(window.CTBI18n?CTBI18n.t(k):k),onPick:sym=>selectSymbol(sym)});
+  CTBPos.setSymbol(selectedSymbol,selectedInterval);
+  b.addEventListener('click',()=>setChartView(chartView==='pos'?'tv':'pos'));
+}
 let trBusy=false, trAgain=false, trFails=0, trPauseUntil=0;
 const TR_AUTO_MS=5000;
 const trAutoOn=()=>{ try{ return localStorage.getItem('ctb-trauto')!=='0'; }catch(e){ return true; } };
@@ -1560,7 +1599,7 @@ async function refreshTrade(silent){
     const a=await tradeCall({action:'account',env:envNow});
     if(envNow!==trEnv()||exNow!==EX) return;
     balancesByEnv[exNow][envNow]=a.balance; balanceSyncReady=true; syncBalanceUI(); renderRiskWarnings(); syncJournalPnl();
-    $('tr-bal').textContent=fmtMoney(a.balance); $('tr-avail').textContent=fmtMoney(a.available); $('tr-count').textContent=a.positions.length;
+    $('tr-bal').textContent=fmtMoney(a.balance); $('tr-avail').textContent=fmtMoney(a.available); $('tr-count').textContent=a.positions.length; overlayPositions=buildOverlayPositions(a.positions,envNow); syncOverlay();
     $('tr-table').innerHTML=a.positions.map(p=>`<tr><td>${safe(p.symbol)}</td><td class="${p.amt>0?'green':'red'}">${p.amt>0?'Long':'Short'} ${Math.abs(p.amt)}</td><td>$${fmtPrice(p.entry)}</td><td>$${fmtPrice(p.mark)}</td><td class="${p.pnl>=0?'green':'red'}">${fmtMoney(p.pnl)}</td><td><button data-close-pos="${safe(p.symbol)}">Close</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">কোনো খোলা পজিশন নেই।</td></tr>';
     const hadErr=trFails>0; trFails=0; $('tr-updated').textContent='শেষ আপডেট: '+new Date().toLocaleTimeString();
     if(!silent||hadErr) trMsg(hadErr?'আবার সংযুক্ত।':'আপডেট হয়েছে।');
@@ -1583,7 +1622,7 @@ function setupTrade(){
   setInterval(trAutoTick,TR_AUTO_MS);
   $('tr-refresh').addEventListener('click',refreshTrade);
   ['calc-side','calc-sl','calc-tp','calc-leverage','calc-risk'].forEach(i=>$(i).addEventListener('input',showTradePreview));
-  $('tr-env').addEventListener('change',()=>{ lastRisk=null; lastLiveEnabled=null; trStatus(); syncBalanceUI(); renderRiskWarnings(); refreshTrade(); });
+  $('tr-env').addEventListener('change',()=>{ overlayPositions=[]; syncOverlay(); lastRisk=null; lastLiveEnabled=null; trStatus(); syncBalanceUI(); renderRiskWarnings(); refreshTrade(); });
   $('tr-place').addEventListener('click',async()=>{
     const p=tradeParams(), live=p.env==='live'; showTradePreview();
     if(!(p.sl>0)) return trMsg('Calculator-এ Stop Loss দিন।',true);
@@ -1608,7 +1647,7 @@ function setupTrade(){
   });
   $('tr-table').addEventListener('click',async e=>{
     const b=e.target.closest('[data-close-pos]'); if(!b||!confirm(b.dataset.closePos+' বন্ধ করবেন?')) return;
-    try{ const rc=await tradeCall({action:'close',env:trEnv(),symbol:b.dataset.closePos}); trMsg(rc&&rc.warning?'⚠️ '+rc.warning:'বন্ধ হয়েছে।',!!(rc&&rc.warning)); refreshTrade(); }catch(err){ trMsg(err.message,true); }
+    try{ const rc=await tradeCall({action:'close',env:trEnv(),symbol:b.dataset.closePos}); trMsg(rc&&rc.warning?'⚠️ '+rc.warning:'বন্ধ হয়েছে।',!!(rc&&rc.warning)); if(!(rc&&rc.warning)){ overlayPositions=overlayPositions.filter(p=>p.symbol!==b.dataset.closePos); syncOverlay(); } refreshTrade(); }catch(err){ trMsg(err.message,true); }
   });
   trStatus();
 }
@@ -1617,7 +1656,7 @@ function setupTrade(){
 const TFS=['5m','15m','1h','4h','1d'];
 function sanitizeState(){
   watchlist=[...new Set((Array.isArray(watchlist)?watchlist:[]).map(x=>normSymbol(x)).filter(x=>/^[A-Z0-9]{2,20}USDT$/.test(x)))].slice(0,50); if(!watchlist.length) watchlist=[...defaultPairs];
-  journal=(Array.isArray(journal)?journal:[]).filter(t=>t&&typeof t==='object').slice(0,5000).map(t=>({id:Number(t.id)||Date.now(),date:String(t.date||'').slice(0,10),symbol:String(t.symbol||'').slice(0,30),side:t.side==='Short'?'Short':'Long',setup:String(t.setup||'').slice(0,60),pnl:Number(t.pnl)||0,open:t.open===true,ts:Number(t.ts)||0,env:['testnet','demo','live'].includes(t.env)?t.env:'',ex:t.ex==='bybit'?'bybit':'binance',risk:(Number(t.risk)>0&&Number(t.risk)<1e9)?Number(t.risk):0,session:['Asia','London','NewYork','Other'].includes(t.session)?t.session:'',note:String(t.note||'').slice(0,200),...(Number.isFinite(Number(t.rMultiple))&&t.rMultiple!==null&&t.rMultiple!==''&&Math.abs(Number(t.rMultiple))<1000?{rMultiple:Number(t.rMultiple)}:{})}));
+  journal=(Array.isArray(journal)?journal:[]).filter(t=>t&&typeof t==='object').slice(0,5000).map(t=>({id:Number(t.id)||Date.now(),date:String(t.date||'').slice(0,10),symbol:String(t.symbol||'').slice(0,30),side:t.side==='Short'?'Short':'Long',setup:String(t.setup||'').slice(0,60),pnl:Number(t.pnl)||0,open:t.open===true,ts:Number(t.ts)||0,env:['testnet','demo','live'].includes(t.env)?t.env:'',ex:t.ex==='bybit'?'bybit':'binance',risk:(Number(t.risk)>0&&Number(t.risk)<1e9)?Number(t.risk):0,session:['Asia','London','NewYork','Other'].includes(t.session)?t.session:'',note:String(t.note||'').slice(0,200),...['sl','tp','lev','qty'].reduce((o,k)=>{ const v=Number(t[k]); if(v>0&&v<1e12) o[k]=v; return o; },{}),...(Number.isFinite(Number(t.rMultiple))&&t.rMultiple!==null&&t.rMultiple!==''&&Math.abs(Number(t.rMultiple))<1000?{rMultiple:Number(t.rMultiple)}:{})}));
   alerts=(Array.isArray(alerts)?alerts:[]).filter(a=>a&&typeof a==='object').slice(0,200).map(a=>{ a.id=Number(a.id)||Date.now(); a.symbol=normSymbol(a.symbol||''); if(!EXCH[a.ex]) a.ex='binance'; if(a.tf&&!TFS.includes(a.tf)) a.tf='15m'; return a; });
   settings.refresh=Math.min(300000,Math.max(5000,Number(settings.refresh)||30000)); settings.balance=Math.max(0,Number(settings.balance)||0);
   settings.ltfConfirm=settings.ltfConfirm===true; settings.liveConfirm=settings.liveConfirm===true;
@@ -1626,11 +1665,11 @@ function sanitizeState(){
 function init(){
   sanitizeState(); EX=EXCH[settings.exchange]?settings.exchange:'binance';
   const lg=document.querySelector('.brand-logo'); if(lg){ const hide=()=>{ lg.style.display='none'; }; lg.addEventListener('error',hide); if(lg.complete&&lg.naturalWidth===0) hide(); }
-  applyTheme();
+  applyTheme(); if(window.CTBI18n){ const sv=CTBI18n.getLang(); if(sv!==settings.language && (settings.language==='bn'||settings.language==='en')) CTBI18n.setLang(settings.language,true); }
   $('j-date').value=new Date().toISOString().slice(0,10);
   $('setting-balance').value=settings.balance;
   $('setting-refresh').value=String(settings.refresh); $('setting-language').value=settings.language;
-  setupEvents(); setupAuth(); setupTrade(); setupAccess(); setupBalanceWarn(); setupAlerts(); setupNav(); setupWorkspaces(); setupExchange(); setupCalcCopy(); setupPWA(); setupAutopilot(); setupBacktest(); setupTelegram(); setupTicket();
+  initOverlay(); setupEvents(); setupAuth(); setupTrade(); setupAccess(); setupBalanceWarn(); setupAlerts(); setupNav(); setupWorkspaces(); setupExchange(); setupCalcCopy(); setupPWA(); setupAutopilot(); setupBacktest(); setupTelegram(); setupTicket();
   if($('fib-scan')) $('fib-scan').addEventListener('click',runFibScan);
   renderWatchlist(); renderMiniCards(); renderJournal(); renderAlerts(); updateKillZones();
   selectedSymbol=normSymbol(settings.symbol||'BTCUSDT'); selectedInterval=settings.interval||'15m';

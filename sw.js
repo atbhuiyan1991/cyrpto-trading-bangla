@@ -6,7 +6,7 @@
 //  - Version skew: only analysis.js/worker were network-first while app.js/backtest.js/index.html were
 //    stale-while-revalidate, so a new analysis.js could run with an old app.js. All code is network-first now.
 //  - Background cache writes are wrapped in waitUntil so the browser cannot kill them half-way.
-const CACHE = 'ctb-v8';
+const CACHE = 'ctb-v9';
 const SHELL = [
   './',
   './index.html',
@@ -16,6 +16,10 @@ const SHELL = [
   './strategies.js',
   './backtest.js',
   './app.js',
+  './position-overlay.js',
+  './lightweight-charts.standalone.production.js',
+  './i18n.js',
+  './supabase.js',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',

@@ -35,7 +35,7 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 .muted{color:var(--muted)}.small{font-size:12px}.green{color:var(--green)!important}.red{color:var(--red)!important}.yellow{color:var(--yellow)}
 .section-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:13px}.section-head h2{margin:0;font-size:16px}
 .subtabs{display:flex;gap:6px;flex-wrap:wrap}.subtabs button{padding:6px 9px;font-size:12px}.subtabs button.active{background:var(--yellow);color:#111;border-color:var(--yellow);font-weight:700}
-.chart-frame{height:410px;min-height:300px;background:var(--bg);border-radius:9px;overflow:hidden}
+.chart-frame{height:410px;min-height:300px;background:var(--bg);border-radius:9px;overflow:hidden;position:relative}.chart-frame iframe{width:100%;height:100%;border:0;display:block}
 .table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{text-align:right;padding:10px 8px;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}th{font-size:11px;color:var(--muted);font-weight:600}td{font-size:13px}
 .market-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}.mini{background:var(--card);border:1px solid var(--line);border-radius:9px;padding:10px;min-width:0;text-align:left}.mini strong{display:block}.mini .price{font-weight:700;margin:5px 0}
 .form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.field label,.journal-form label{display:block;color:var(--muted);font-size:12px;margin-bottom:5px}
@@ -83,12 +83,26 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 .tr-more>.notice{margin:0;padding:0 12px 12px}
 @media(max-width:700px){.ws-trade #chart-section .chart-frame{height:320px}}
 @media(min-width:1100px){
-.main.ws-trade.has-trade{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(370px,1fr);gap:16px;align-items:start}
+.main.ws-trade.has-trade{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(370px,1fr);gap:16px;align-items:stretch}
 .main.ws-trade.has-trade>*{grid-column:1/-1}
-.main.ws-trade.has-trade>#chart-section{grid-column:1;grid-row:2}
-.main.ws-trade.has-trade>#trade-panel{grid-column:2;grid-row:2}
-.main.ws-trade.has-trade #chart-section .chart-frame{height:560px}
+.main.ws-trade.has-trade>#chart-section{grid-column:1;grid-row:2;display:flex;flex-direction:column;min-height:0;min-width:0}
+.main.ws-trade.has-trade>#trade-panel{grid-column:2;grid-row:2;min-height:0;min-width:0}
+/* chart fills whatever height the row gets (no fixed 560px); floor keeps it usable when the ticket is short */
+.main.ws-trade.has-trade #chart-section .chart-frame,.main.ws-trade.has-trade #chart-section .pos-chart{flex:1 1 auto;height:auto;min-height:560px}
+.main.ws-trade.has-trade #chart-section .chart-frame iframe{height:100%}
 }
+
+/* ---- position overlay chart (visual only) ---- */
+.pos-chart{display:none}.pos-chart.on{display:block}
+.pos-host{position:absolute;inset:0}
+.pos-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);pointer-events:none}
+.pos-legend{position:absolute;left:8px;top:8px;z-index:3;display:flex;flex-direction:column;gap:6px;max-width:min(300px,62%);max-height:calc(100% - 40px);overflow:auto}
+.pos-card{background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--line);border-left-width:4px;border-radius:8px;padding:6px 9px;font-size:12px;line-height:1.5}
+.pos-card.long{border-left-color:var(--green)}.pos-card.short{border-left-color:var(--red)}.pos-card.none{border-left-color:var(--line);color:var(--muted)}
+.pos-others{font-size:11px;color:var(--muted)}.pos-others button{padding:1px 6px;font-size:11px}
+.pos-attr{position:absolute;right:70px;bottom:4px;font-size:10px;color:var(--muted);z-index:3}.pos-attr a{color:inherit}
+#pos-view-toggle.active{background:var(--yellow);color:#000}
+@media(max-width:700px){.pos-legend{max-width:70%}.pos-card{font-size:11px}}
 /* NOVA LOGO OPENING ANIMATION */
 #nova-splash{position:fixed;inset:0;z-index:99999;background:#0b0e11;display:flex;align-items:center;justify-content:center;flex-direction:column;overflow:hidden;animation:novaSplashExit .65s ease 1.9s forwards}
 .nova-splash-content{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:17px;animation:novaContentIn 1s ease both}
@@ -236,8 +250,9 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 
 <section id="chart-section" data-ws="analysis trade" class="panel">
 <div class="section-head"><div><h2>TradingView Chart <span class="badge" id="chart-symbol-label">BTC/USDT</span></h2></div>
-<div class="button-row"><input id="chart-symbol-input" list="sym-list" placeholder="কয়েন লিখুন: SOL" style="width:140px"><datalist id="sym-list"></datalist><button id="chart-go" class="button-primary">Go</button><button id="chart-quick" class="button-primary" title="চার্ট থেকে সরাসরি দ্রুত ট্রেড কার্ডে">⚡ ট্রেড</button><div class="subtabs" id="timeframes"><button data-interval="5m">5m</button><button data-interval="15m" class="active">15m</button><button data-interval="1h">1h</button><button data-interval="4h">4h</button><button data-interval="1d">1D</button></div><button id="tv-mode" title="চার্ট না এলে বিকল্প মোড">⚙ চার্ট মোড</button><button id="open-full-tv" class="button-primary" title="TradingView-এ খুলুন, সেখানে আপনার Binance কানেক্টেড থাকলে ট্রেড করা যাবে">TradingView-এ ট্রেড ↗</button></div></div>
+<div class="button-row"><input id="chart-symbol-input" list="sym-list" placeholder="কয়েন লিখুন: SOL" style="width:140px"><datalist id="sym-list"></datalist><button id="chart-go" class="button-primary">Go</button><button id="chart-quick" class="button-primary" title="চার্ট থেকে সরাসরি দ্রুত ট্রেড কার্ডে">⚡ ট্রেড</button><div class="subtabs" id="timeframes"><button data-interval="5m">5m</button><button data-interval="15m" class="active">15m</button><button data-interval="1h">1h</button><button data-interval="4h">4h</button><button data-interval="1d">1D</button></div><button id="pos-view-toggle" title="খোলা পজিশন চার্টে দেখুন (Entry / SL / TP)">📍 Positions <span id="pos-view-count"></span></button><button id="tv-mode" title="চার্ট না এলে বিকল্প মোড">⚙ চার্ট মোড</button><button id="open-full-tv" class="button-primary" title="TradingView-এ খুলুন, সেখানে আপনার Binance কানেক্টেড থাকলে ট্রেড করা যাবে">TradingView-এ ট্রেড ↗</button></div></div>
 <div id="tradingview_chart" class="chart-frame"><div class="empty">TradingView লোড হচ্ছে…</div></div>
+<div id="pos-chart" class="chart-frame pos-chart"><div class="pos-host"></div><div class="pos-msg" style="display:none"></div><div class="pos-legend"></div><div class="pos-attr">Chart: <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a></div></div>
 </section>
 
 <section id="trade-panel" data-ws="trade" class="panel" style="display:none">
@@ -505,6 +520,8 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 </div></div>
 
 <nav id="ws-bar" class="ws-bar" aria-label="Workspaces"></nav>
+<script src="i18n.js" defer></script>
+<script src="position-overlay.js" defer></script>
 <script src="analysis.js" defer></script>
 <script src="strategies.js" defer></script>
 <script src="backtest.js" defer></script>
