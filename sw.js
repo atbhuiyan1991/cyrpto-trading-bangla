@@ -2,17 +2,17 @@
 // Audit fixes:
 //  - addAll() is all-or-nothing: one missing file (e.g. wrong worker name) meant NOTHING was cached
 //    and the .catch hid it. Now every file is cached individually.
-//  - Worker file name: app.js tries analysis.worker.js then analysis_worker.js — both handled.
+//  - Worker file is analysis.worker.js (the project file was previously named 'analysis worker.js', which no code path requested).
 //  - Version skew: only analysis.js/worker were network-first while app.js/backtest.js/index.html were
 //    stale-while-revalidate, so a new analysis.js could run with an old app.js. All code is network-first now.
 //  - Background cache writes are wrapped in waitUntil so the browser cannot kill them half-way.
-const CACHE = 'ctb-v9';
+const CACHE = 'ctb-v11';
 const SHELL = [
   './',
   './index.html',
   './analysis.js',
+  './marketdata.js',
   './analysis.worker.js',
-  './analysis_worker.js',
   './strategies.js',
   './backtest.js',
   './app.js',

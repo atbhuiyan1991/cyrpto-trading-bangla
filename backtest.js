@@ -216,6 +216,43 @@ function summarizeDiag(samples) {
            byScore: byScore, byGate: byGate, byDir: byDir, byHtf: byHtf, bySubset: bySubset };
 }
 
+// ---- Phase 3: optional REAL historical context (same inputs the live engine uses) -------------------------------------------
+// ctx = { htf:{ '1h':rows, '4h':rows ... }, ltf:{ tf:'5m', rows }, funding:[{t, ratePct}] } -- every part is optional.
+// Anything missing falls back to the previous behaviour (approximation / neutral / off), so old callers are unaffected.
+// NO LOOK-AHEAD: a higher/lower-timeframe candle is only used when its CLOSE time <= the close time of the signal bar.
+function lastClosedIdx(rows, tfMs, T) {            // number of leading rows (oldest-first) whose candle closed at or before T
+  let lo = 0, hi = rows.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (+rows[mid][0] + tfMs <= T) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+function mtfFromCtx(ctx, approxMtf, T) {
+  const per = Object.assign({}, approxMtf.per), real = [];
+  if (ctx && ctx.htf) Object.keys(ctx.htf).forEach(function(key) {
+    const rows = ctx.htf[key], ms = (TF_MIN[key] || 0) * 60000;
+    if (!rows || !rows.length || !ms) return;
+    const n = lastClosedIdx(rows, ms, T);
+    const closes = rows.slice(Math.max(0, n - 99), n).map(function(r){ return +r[4]; });   // 99 closed candles = live (100 fetched, forming one dropped)
+    const b = C.mtfBias ? C.mtfBias(closes) : null;
+    per[key] = b || 'Neutral'; real.push(key);
+  });
+  return { per: per, real: real };
+}
+function ltfRowsAt(ctx, T, price) {
+  if (!ctx || !ctx.ltf || !ctx.ltf.rows || !ctx.ltf.rows.length) return null;
+  const ms = (TF_MIN[ctx.ltf.tf] || 0) * 60000; if (!ms) return null;
+  const n = lastClosedIdx(ctx.ltf.rows, ms, T);
+  const out = ctx.ltf.rows.slice(Math.max(0, n - 199), n);
+  out.push([T, price, price, price, price, 0]);      // flat placeholder for the still-forming candle (the engine drops the last row)
+  return out;
+}
+function fundingAt(ctx, T) {
+  if (!ctx || !ctx.funding || !ctx.funding.length || !C.fundingFromRaw) return null;
+  const a = ctx.funding; let lo = 0, hi = a.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (a[mid].t <= T) lo = mid + 1; else hi = mid; }
+  if (lo === 0) return null;                          // no settled rate known yet at that time -> neutral
+  return C.fundingFromRaw(a[lo - 1].ratePct, 8);
+}
+
 function runBacktest(candles, cfg) {
   cfg = cfg || {};
   const num = function(v, d){ return (v !== undefined && v !== null && v !== '' && Number.isFinite(+v)) ? +v : d; };
@@ -234,8 +271,11 @@ function runBacktest(candles, cfg) {
     slippagePct: num(cfg.slippagePct, 0.02),
     conservative: cfg.conservative !== false,
     diag: cfg.diag === true,
-    diagCooldown: Math.max(1, Math.floor(num(cfg.diagCooldown, 4)))
+    diagCooldown: Math.max(1, Math.floor(num(cfg.diagCooldown, 4))),
+    ltfConfirm: cfg.ltfConfirm === true
   };
+  const ctx = cfg.ctx || null;     // optional real HTF / LTF / funding history (see mtfFromCtx)
+  const ctxUsed = { htf: {}, ltf: false, funding: false };
 
   const raw = klinesToCandles(candles);
   if (raw.length < 250) return { error: 'Not enough candles (250+ required)' };
@@ -265,7 +305,13 @@ function runBacktest(candles, cfg) {
     if (win.length < 60) continue;
 
     const smc = C.smcAnalyze(win);
-    const mtf = buildMtf(allCloses.slice(Math.max(0, i - 1199), i + 1), config.tf);
+    const Tclose = raw[i].t + tfMs;
+    const approx = buildMtf(allCloses.slice(Math.max(0, i - 1199), i + 1), config.tf);
+    const mtfX = ctx ? mtfFromCtx(ctx, approx, Tclose) : { per: approx.per, real: [] };
+    const mtf = { per: mtfX.per };
+    const ltfArr = (config.ltfConfirm && ctx && ctx.ltf) ? ltfRowsAt(ctx, Tclose, price) : null;
+    const fundV = ctx ? fundingAt(ctx, Tclose) : null;
+    mtfX.real.forEach(function(k){ ctxUsed.htf[k] = true; }); if (ltfArr) ctxUsed.ltf = true; if (fundV) ctxUsed.funding = true;
 
     const inp = {
       symbol: config.symbol,
@@ -275,12 +321,13 @@ function runBacktest(candles, cfg) {
       rsi: C.rsi(closes),
       smc: smc,
       mtf: mtf,
-      fund: null,                                  // historical funding not reconstructable -> neutral
+      fund: fundV,                                 // last SETTLED funding rate at signal time (ctx.funding), else neutral
       kz: C.kzNow(raw[i].t + tfMs),                // time the signal bar closed
       fresh: { ok: true },
       locked: false,
       minReady: config.minScore
     };
+    if (ltfArr) { inp.ltfConfirm = true; inp.ltfTf = ctx.ltf.tf; inp.ltf = ltfArr; }
 
     const sig = C.computeSignal(inp);
 
@@ -359,6 +406,7 @@ function runBacktest(candles, cfg) {
     equity: eqCurve,
     diag: config.diag ? summarizeDiag(samples) : null,
     diagSamples: config.diag ? samples : null,
+    context: { htfReal: Object.keys(ctxUsed.htf), ltf: ctxUsed.ltf, funding: ctxUsed.funding },   // which gates used REAL history (rest = approximation / neutral)
     stats: {
       n: n,
       wins: wins.length,
@@ -418,7 +466,8 @@ function runStrategies(candles, cfg) {
   return out;
 }
 
-const api = { runStrategies: runStrategies, runBacktest: runBacktest, klinesToCandles: klinesToCandles, buildMtf: buildMtf, summarizeDiag: summarizeDiag };
+const api = { runStrategies: runStrategies, runBacktest: runBacktest, klinesToCandles: klinesToCandles, buildMtf: buildMtf, summarizeDiag: summarizeDiag,
+              simTrade: simTrade, mtfFromCtx: mtfFromCtx, lastClosedIdx: lastClosedIdx };   // last three exported for tests
 root.Backtest = api;
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof self !== 'undefined' ? self : this);

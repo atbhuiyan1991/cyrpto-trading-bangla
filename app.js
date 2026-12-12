@@ -41,8 +41,10 @@ const download = (name,text,type) => { const a=document.createElement('a'); a.hr
 const csvCell=v=>{ let s=String(v==null?'':v); if(/^[=+\-@\t\r]/.test(s)&&Number.isNaN(Number(s))) s="'"+s; return /[",\n\r]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; };
 const EXCH={binance:{name:'Binance',tv:'BINANCE'},bybit:{name:'Bybit',tv:'BYBIT'}};
 let EX='binance';
-const BYBIT_TF={'5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'};
-const klines = async (sym,tf,limit,ex=EX) => {
+const BYBIT_TF={'1m':'1','5m':'5','15m':'15','1h':'60','4h':'240','1d':'D'};
+// Shared market-data client (marketdata.js): cache + in-flight de-duplication + concurrency/weight budget + 429/418 cooldown.
+const mdClient = window.CTBMD ? CTBMD.createKlineClient({ fetchRows: CTBMD.makeFetchRows((...a)=>fetch(...a)) }) : null;
+const klinesDirect = async (sym,tf,limit,ex=EX) => {
   if(ex==='bybit'){
     const iv=BYBIT_TF[tf]; if(!iv) throw new Error('interval');
     const r=await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${encodeURIComponent(sym)}&interval=${iv}&limit=${limit}`); if(!r.ok) throw new Error('klines');
@@ -51,21 +53,27 @@ const klines = async (sym,tf,limit,ex=EX) => {
   }
   const r=await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(sym)}&interval=${tf}&limit=${limit}`); if(!r.ok) throw new Error('klines'); return r.json();
 };
+const klines = (sym,tf,limit,ex=EX) => mdClient ? mdClient.get(ex,sym,tf,limit) : klinesDirect(sym,tf,limit,ex);
+// Paged history requests go through the same limiter (rate budget + 429 cooldown) but are not cached.
+async function limitedFetch(ex,n,url){
+  const run=async()=>{ const r=await fetch(url); if(!r.ok){ const e=new Error('klines HTTP '+r.status); e.status=r.status; const ra=r.headers&&r.headers.get('retry-after'); if(ra) e.retryAfter=+ra; throw e; } return r; };
+  return mdClient ? mdClient.limited(ex, ex==='bybit'?1:CTBMD.binanceCost(n), run) : run();
+}
 
 // Long history: pages backwards (Binance 1500 / Bybit 1000 bars per request). Returns oldest-first, same row shape as klines().
 async function klinesPaged(sym,tf,total,ex=EX,shift=0){   // shift>0: end the history `shift` bars ago (independent hold-out period)
   const per=ex==='bybit'?1000:1500; if(total<=per&&!(shift>0)) return klines(sym,tf,total,ex);
-  const TFMS={'5m':3e5,'15m':9e5,'1h':36e5,'4h':144e5,'1d':864e5};
+  const TFMS={'1m':6e4,'5m':3e5,'15m':9e5,'1h':36e5,'4h':144e5,'1d':864e5};
   let all=[], end=shift>0?Date.now()-shift*(TFMS[tf]||9e5):0;
   while(all.length<total){
     const n=Math.min(per,total-all.length); let chunk;
     if(ex==='bybit'){
       const iv=BYBIT_TF[tf]; if(!iv) throw new Error('interval');
-      const r=await fetch(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${encodeURIComponent(sym)}&interval=${iv}&limit=${n}${end?'&end='+end:''}`); if(!r.ok) throw new Error('klines');
+      const r=await limitedFetch(ex,n,`https://api.bybit.com/v5/market/kline?category=linear&symbol=${encodeURIComponent(sym)}&interval=${iv}&limit=${n}${end?'&end='+end:''}`);
       const j=await r.json(); if(j.retCode!==0||!j.result||!Array.isArray(j.result.list)) throw new Error('klines');
       chunk=j.result.list.slice().reverse().map(c=>[+c[0],c[1],c[2],c[3],c[4],c[5]]);
     } else {
-      const r=await fetch(`https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(sym)}&interval=${tf}&limit=${n}${end?'&endTime='+end:''}`); if(!r.ok) throw new Error('klines');
+      const r=await limitedFetch(ex,n,`https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(sym)}&interval=${tf}&limit=${n}${end?'&endTime='+end:''}`);
       chunk=await r.json();
     }
     if(!chunk.length) break;
@@ -90,6 +98,42 @@ async function fetchGlobal(){
 }
 
 /* ---------- Indicators ---------- */
+
+// ---- Backtest real-context loader (Phase 3): actual HTF candles, LTF candles and settled funding for the SAME period as `raw` ----
+const btCtxCache=new Map();
+async function fundingHistory(sym,startT,endT){
+  if(EX!=='binance') return null;                                   // Bybit: no equivalent settled-rate series wired; stays neutral (documented)
+  const out=[]; let from=startT;
+  for(let guard=0;guard<30;guard++){
+    const r=await limitedFetch('binance',0,`https://fapi.binance.com/fapi/v1/fundingRate?symbol=${encodeURIComponent(sym)}&startTime=${from}&endTime=${endT}&limit=1000`);
+    const j=await r.json(); if(!Array.isArray(j)||!j.length) break;
+    j.forEach(x=>out.push({t:+x.fundingTime,ratePct:+x.fundingRate*100}));
+    if(j.length<1000) break; from=+j[j.length-1].fundingTime+1;
+  }
+  return out.filter(x=>Number.isFinite(x.t)&&Number.isFinite(x.ratePct)).sort((a,b)=>a.t-b.t);
+}
+async function btContext(sym,tf,raw,notes){
+  const TFMIN={'1m':1,'5m':5,'15m':15,'1h':60,'4h':240,'1d':1440}, base=TFMIN[tf]||15, ms=m=>m*60000;
+  const t0=raw[0][0], tEnd=raw[raw.length-1][0]+ms(base), key=[EX,sym,tf,t0,tEnd,!!settings.ltfConfirm].join('|');
+  if(btCtxCache.has(key)) return btCtxCache.get(key);
+  const ctx={htf:{},ltf:null,funding:null};
+  const fetchRange=async(k,extraBars)=>{                           // candles of timeframe k covering [t0 - warm-up, tEnd]
+    const kms=ms(TFMIN[k]), need=Math.ceil((tEnd-t0)/kms)+extraBars, shiftBars=Math.max(0,Math.floor((Date.now()-tEnd)/kms));
+    if(need>30000) throw new Error('too many '+k+' bars');
+    return klinesPaged(sym,k,need,EX,shiftBars>0?shiftBars:0);
+  };
+  for(const k of ['1h','4h']){                                      // only timeframes LARGER than the base use real candles; the rest stay approximated
+    if(TFMIN[k]<=base) continue;
+    try{ ctx.htf[k]=await fetchRange(k,110); }catch(e){ notes.push(k+' real candles unavailable → approximation'); }
+  }
+  const ltfTf=(CTB.LTF_MAP||{})[tf];
+  if(settings.ltfConfirm&&ltfTf){
+    try{ ctx.ltf={tf:ltfTf,rows:await fetchRange(ltfTf,260)}; }catch(e){ notes.push('LTF '+ltfTf+' history unavailable → LTF gate off in backtest'); }
+  }
+  try{ const f=await fundingHistory(sym,t0-8*3600000*3,tEnd); if(f&&f.length) ctx.funding=f; else if(EX==='binance') notes.push('no funding history returned → neutral'); }catch(e){ notes.push('funding history unavailable → neutral'); }
+  btCtxCache.set(key,ctx); if(btCtxCache.size>12) btCtxCache.delete(btCtxCache.keys().next().value);
+  return ctx;
+}
 function calcEMA(values,period){ return emaF(values,period); }
 function calcRSI(c,p){ return rsiF(c,p||14); }
 async function updateEMA(){
@@ -218,7 +262,7 @@ function fireAlert(a,detail){
   const msg=`${alertText(a)} → ${detail}`; notify(msg);
   alertLog.unshift({t:now,m:msg}); alertLog=alertLog.slice(0,20);
   try{ localStorage.setItem('ctb-alertlog',JSON.stringify(alertLog)); }catch(e){}
-  persist(); renderAlerts();
+  persist(); renderAlerts(); try{ renderDashSummary(); }catch(e){}
 }
 function checkAlerts(t){
   if(!alerts.length) return; alerts.forEach(normAlert);
@@ -250,7 +294,12 @@ async function checkIndicatorAlerts(){
 }
 /* ---------- Sockets ---------- */
 let byTimer=null, byState=new Map();
-function connectSocket(){ return EX==='bybit'?connectBybitSocket():connectBinanceSocket(); }
+// Reconnect policy: exponential backoff 1s,2s,4s… capped at 60s, ±25% jitter. Reset only after a real data message (not merely 'open'), so an
+// accept-then-drop server cannot cause a tight reconnect loop. A manual connect (symbol/watchlist/exchange change) restarts from 1s.
+let wsAttempt=0;
+function wsDelay(){ const d=Math.min(60000,1000*Math.pow(2,wsAttempt)); wsAttempt=Math.min(wsAttempt+1,10); return Math.round(d*(0.75+Math.random()*0.5)); }
+function wsScheduleReconnect(){ clearTimeout(reconnectTimer); reconnectTimer=setTimeout(()=>connectSocket(true),wsDelay()); }
+function connectSocket(retry){ if(retry!==true) wsAttempt=0; return EX==='bybit'?connectBybitSocket():connectBinanceSocket(); }
 function connectBybitSocket(){
   clearTimeout(reconnectTimer); clearInterval(byTimer);
   try{ if(ws){ ws.onclose=null; ws.onmessage=null; ws.close(); } }catch(_){}
@@ -266,13 +315,14 @@ function connectBybitSocket(){
       if(EX!=='bybit') return;
       let m; try{m=JSON.parse(ev.data);}catch(_){return;}
       if(!m.topic||m.topic.indexOf('tickers.')!==0||!m.data) return;
+      wsAttempt=0;
       const s=m.data.symbol||m.topic.slice(8), st=byState.get(s)||{}; Object.assign(st,m.data); byState.set(s,st);
       if(st.lastPrice===undefined) return;
       const row={symbol:s,lastPrice:+st.lastPrice,change:+st.price24hPcnt*100,quoteVolume:+st.turnover24h};
       tickers.set(s,row); checkAlerts(row); if(window.CTBPos) CTBPos.tick(s,row.lastPrice); scheduleRender();
     };
     ws.onerror=()=>setStatus('binance-status','Polling Active');
-    ws.onclose=()=>{ clearInterval(byTimer); reconnectTimer=setTimeout(connectSocket,10000); };
+    ws.onclose=()=>{ clearInterval(byTimer); wsScheduleReconnect(); };
   }catch(e){ setStatus('binance-status','Polling Active'); }
 }
 function connectBinanceSocket(){
@@ -286,11 +336,12 @@ function connectBinanceSocket(){
       if(EX!=='binance') return;
       let m; try{m=JSON.parse(ev.data);}catch(_){return;}
       const d=m.data||m; if(!d||!d.s||!d.c) return;
+      wsAttempt=0;
       const row={symbol:d.s,lastPrice:+d.c,change:+d.P,quoteVolume:+d.q};
       tickers.set(row.symbol,row); checkAlerts(row); if(window.CTBPos) CTBPos.tick(row.symbol,row.lastPrice); scheduleRender();
     };
     ws.onerror=()=>setStatus('binance-status','Polling Active');
-    ws.onclose=()=>{reconnectTimer=setTimeout(connectSocket,10000);};
+    ws.onclose=()=>{ wsScheduleReconnect(); };
   }catch(e){ setStatus('binance-status','Polling Active'); }
 }
 async function fetchTickerRows(ex){
@@ -343,9 +394,9 @@ function addAutoJournal(data,body){
 }
 function closeJournalTrade(t,pnl){ t.pnl=pnl; t.open=false; const r=rOf(pnl,t.risk); if(r!==undefined) t.rMultiple=+r.toFixed(3); }
 function journalCsvRows(){
-  return [['Date','Symbol','Side','Setup','Session','Risk $','PnL','R','Note']].concat(journal.map(t=>[t.date,t.symbol,t.side,t.setup||'',t.session||'',t.risk>0?t.risk:'',t.pnl,Number.isFinite(t.rMultiple)?t.rMultiple:'',t.note||'']));
+  return [['Date','Symbol','Side','Setup','Session','Risk $','PnL','R','Note','Followed plan','Followed SL','Overtrading','Emotional entry','Rule violation']].concat(journal.map(t=>[t.date,t.symbol,t.side,t.setup||'',t.session||'',t.risk>0?t.risk:'',t.pnl,Number.isFinite(t.rMultiple)?t.rMultiple:'',t.note||'',...['plan','sl','over','emo','viol'].map(k=>t.disc?(t.disc[k]?'yes':'no'):'')]));
 }
-function renderJournal(){
+function renderJournal(){ try{ renderDashSummary(); renderDiscipline(); }catch(e){}
   const bal=effectiveBalance();
   const st=journalStatsF&&bal>0?journalStatsF(journal,bal):null;
   const kpi=(label,v,cls)=>{cls=cls||'';return `<div class="result"><span>${label}</span><b class="${cls}">${v}</b></div>`;};
@@ -372,6 +423,7 @@ function renderJournal(){
 }
 function renderAlerts(){
   alerts.forEach(normAlert);
+  try{ const ch=$('alert-channels-text'); if(ch){ const np=(window.Notification?Notification.permission:'unsupported'); ch.textContent=`Browser notifications: ${np==='granted'?'ON':np==='denied'?'blocked in browser':np==='default'?'not enabled yet':'not supported'} · Telegram: ${($('tg-badge')&&$('tg-badge').textContent.trim())||'—'}`; } const pc=$('pos-alert-on'); if(pc) pc.checked=settings.posAlerts!==false; }catch(e){}
   $('alerts-list').innerHTML=alerts.map(a=>`<div class="mini" style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px"><div><strong>${safe(alertText(a))}</strong><div class="small ${a.triggered?'yellow':a.enabled?'muted':'red'}">${a.triggered?'Triggered ✓':!a.enabled?'Paused':a.repeat?'Repeat (১৫ মিনিট)':'Waiting'}</div></div><div class="button-row"><button data-toggle-alert="${safe(a.id)}">${a.triggered?'Re-arm':a.enabled?'Pause':'Resume'}</button><button data-delete-alert="${safe(a.id)}">Delete</button></div></div>`).join('')||'<div class="empty">কোনো alert নেই।</div>';
   $('alert-log').innerHTML=alertLog.slice(0,10).map(x=>`<div class="small muted">${new Date(x.t).toLocaleString()} · ${safe(x.m)}</div>`).join('')||'<div class="small muted">এখনও কিছু ট্রিগার হয়নি।</div>';
 }
@@ -416,25 +468,28 @@ function switchExchange(v){
 }
 function setupExchange(){ $('ex-select').addEventListener('change',e=>switchExchange(e.target.value)); applyExchangeLabels(); }
 /* ---------- Workspaces: show one group of panels at a time ---------- */
-const WS=[{id:'market',ic:'📊',bn:'মার্কেট'},{id:'analysis',ic:'🔬',bn:'বিশ্লেষণ'},{id:'trade',ic:'⚡',bn:'ট্রেড'},{id:'review',ic:'📒',bn:'রিভিউ'},{id:'settings',ic:'⚙️',bn:'সেটিংস'}];
-let curWs='market';
+const WS=[{id:'dashboard',ic:'▦',bn:'ড্যাশবোর্ড'},{id:'trade',ic:'⚡',bn:'ট্রেড'},{id:'market',ic:'📊',bn:'মার্কেট'},{id:'analysis',ic:'🔬',bn:'বিশ্লেষণ'},{id:'signals',ic:'🎯',bn:'সিগন্যাল'},{id:'alerts',ic:'🔔',bn:'অ্যালার্ট'},{id:'lab',ic:'🧪',bn:'ল্যাব'},{id:'journal',ic:'📒',bn:'জার্নাল'},{id:'settings',ic:'⚙️',bn:'সেটিংস'}];
+const WS_ALIAS={review:'lab'};          // old saved workspace ids keep working
+const WS_BAR_PRIMARY=['dashboard','trade','market','signals'];   // phone bottom bar: 4 primary sections + More (opens the full list)
+let curWs='dashboard';
 function renderWsChips(){
   const box=$('ws-chips'); if(!box) return;
-  const items=[]; document.querySelectorAll('.nav').forEach(b=>{ if(b.dataset&&b.dataset.ws===curWs&&b.style.display!=='none') items.push([b.dataset.target,(b.title||b.textContent||'').trim()]); });
+  const items=[]; document.querySelectorAll('.nav').forEach(b=>{ if(b.dataset&&(b.dataset.ws||'').split(' ').includes(curWs)&&b.style.display!=='none') items.push([b.dataset.target,(b.title||b.textContent||'').trim()]); });
   box.innerHTML=items.length>1?items.map(x=>`<button type="button" data-goto="${safe(x[0])}">${safe(x[1])}</button>`).join(''):'';
 }
 function applyWorkspace(ws,toTop){
-  if(!WS.some(w=>w.id===ws)) ws='market';
+  ws=WS_ALIAS[ws]||ws; if(!WS.some(w=>w.id===ws)) ws='dashboard';
   curWs=ws; try{ localStorage.setItem('ctb-ws',ws); }catch(e){}
   document.querySelectorAll('[data-ws]').forEach(el=>el.classList.toggle('ws-off',!el.dataset.ws.split(' ').includes(ws)));   // data-ws may list several workspaces (the chart lives in 'analysis' and 'trade')
   const mainEl=document.querySelector('.main'); if(mainEl) mainEl.classList.toggle('ws-trade',ws==='trade');
   document.querySelectorAll('[data-wsbtn]').forEach(b=>b.classList.toggle('active',b.dataset.wsbtn===ws));
-  let first=true; document.querySelectorAll('.nav').forEach(b=>{ const vis=b.dataset&&b.dataset.ws===ws&&b.style.display!=='none'; b.classList.toggle('active',vis&&first); if(vis) first=false; });
-  renderWsChips();
+  let first=true; document.querySelectorAll('.nav').forEach(b=>{ const vis=b.dataset&&(b.dataset.ws||'').split(' ').includes(ws)&&b.style.display!=='none'; b.classList.toggle('active',vis&&first); if(vis) first=false; });
+  renderWsChips(); if(ws==='dashboard') renderDashSummary();
   if(toTop&&window.scrollTo) window.scrollTo({top:0,behavior:'smooth'});
 }
 function goPanel(id){   // jump to a panel, switching workspace (and opening a folded card) when needed
   const el=$(id); if(!el) return;
+  if(id==='live-market') setMarketTab('all'); else if(id==='market-scanner') setMarketTab('gainers'); else if(id==='watchlist') setMarketTab('watchlist');
   const wl=((el.dataset&&el.dataset.ws)||'').split(' ').filter(Boolean); if(wl.length&&!wl.includes(curWs)) applyWorkspace(wl[0],false);
   if(el.classList&&el.classList.contains('collapsed')&&el.firstElementChild) el.firstElementChild.click();
   el.scrollIntoView({behavior:'smooth'});
@@ -455,16 +510,199 @@ function setupCollapsible(){
     });
   });
 }
+
+// ---- Market Explorer tabs (Phase 4): one interface over the existing Live Market / Scanner / Watchlist panels (ids + handlers untouched) ----
+const MX_SCANNER_TABS=['gainers','losers','volume'];
+function setMarketTab(tab){
+  if(!['all','watchlist',...MX_SCANNER_TABS].includes(tab)) tab='all';
+  const lm=$('live-market'), sc=$('market-scanner'), wl=$('watchlist'), showAll=tab==='all', showWl=tab==='watchlist', showSc=MX_SCANNER_TABS.includes(tab);
+  document.querySelectorAll('#mx-tabs [data-mx]').forEach(b=>b.classList.toggle('active',b.dataset.mx===tab));
+  if(lm) lm.classList.toggle('mx-hide',!showAll); if(sc) sc.classList.toggle('mx-hide',!showSc); if(wl) wl.classList.toggle('mx-hide',!showWl);
+  const m=document.querySelector('.main'); if(m) m.classList.add('mx-active');
+  if(showSc){ const b=document.querySelector(`[data-scanner-tab="${tab}"]`); if(b&&!b.classList.contains('active')) b.click(); }
+  try{ localStorage.setItem('ctb-mx',tab); }catch(e){}
+}
+function setupMarketTabs(){
+  const box=$('mx-tabs'); if(!box) return;
+  box.addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-mx]'); if(b) setMarketTab(b.dataset.mx); });
+  let t='all'; try{ t=localStorage.getItem('ctb-mx')||'all'; }catch(e){} setMarketTab(t);
+}
+// ---- Dashboard summary (Phase 4): only REAL data already in the app; "—" when nothing is known ----
+let dashAcctAt=0;
+function renderDashSummary(){
+  const set=(id,t,cls)=>{ const e=$(id); if(!e) return; e.textContent=t; if(cls!==undefined) e.className=cls; };
+  const money=n=>(n<0?'-':'+')+'$'+Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+  set('dash-env',(EXCH[EX]?EXCH[EX].name:EX)+' · '+trEnv().toUpperCase());
+  if(dashAcctAt){
+    const ps=overlayPositions||[], up=ps.reduce((s,p)=>s+(Number.isFinite(p.pnl)?p.pnl:0),0), lg=ps.filter(p=>p.side==='long').length;
+    set('dash-pos-count',String(ps.length)); set('dash-pos-detail',ps.length?`${lg} long · ${ps.length-lg} short · refreshed ${new Date(dashAcctAt).toLocaleTimeString()}`:`refreshed ${new Date(dashAcctAt).toLocaleTimeString()}`);
+    set('dash-upnl',ps.length?money(up):'$0.00',ps.length?(up>=0?'green':'red'):'');
+  }
+  const today=new Date().toISOString().slice(0,10), closed=(journal||[]).filter(t=>t&&!t.open&&t.date===today&&Number.isFinite(+t.pnl)), tp=closed.reduce((s,t)=>s+(+t.pnl),0);
+  set('dash-today',closed.length?money(tp):'—',closed.length?(tp>=0?'green':'red'):''); set('dash-today-note',closed.length?`${closed.length} closed trade(s), journal, UTC date`:'no closed journal trades today');
+  const st=(window.CTB&&CTB.journalStats)?CTB.journalStats(journal,settings.balance):null;
+  if(st&&st.n){ set('dash-perf',`${st.winRate.toFixed(1)}% · PF ${Number.isFinite(st.profitFactor)?st.profitFactor.toFixed(2):'∞'}`); set('dash-perf-note',`${st.n} closed journal trades`); set('dash-dd',`${money(-Math.abs(st.maxDD||0))} (${(st.maxDDpct||0).toFixed(1)}%)`); }
+  else{ set('dash-perf','—'); set('dash-perf-note','no closed journal trades yet'); set('dash-dd','—'); }
+  const box=$('dash-alerts'); if(box) box.innerHTML=(alertLog&&alertLog.length)?alertLog.slice(0,5).map(x=>`<div><span class="muted">${safe(new Date(x.t).toLocaleTimeString())}</span> ${safe(x.m)}</div>`).join(''):'<span class="muted">No alerts yet.</span>';
+}
+
+// ======================= Journal discipline (self-rating, real data only) =======================
+function readDiscipline(){ const c=id=>!!($(id)&&$(id).checked); return {plan:c('j-d-plan'),sl:c('j-d-sl'),over:c('j-d-over'),emo:c('j-d-emo'),viol:c('j-d-viol')}; }
+function resetDiscipline(){ ['j-d-plan','j-d-sl','j-d-over','j-d-emo','j-d-viol'].forEach(id=>{ if($(id)) $(id).checked=false; }); }
+function renderDiscipline(){
+  const box=$('journal-discipline'); if(!box) return;
+  const rated=(journal||[]).filter(t=>t&&!t.open&&t.disc&&typeof t.disc==='object');
+  if(!rated.length){ box.innerHTML='<div class="empty">No discipline ratings yet. Tick what applies when you add a trade (auto-journal rows are not rated).</div>'; return; }
+  const n=rated.length, cnt=k=>rated.filter(t=>t.disc[k]).length, pct=k=>(cnt(k)/n*100).toFixed(0)+'%';
+  const flagged=rated.filter(t=>t.disc.over||t.disc.emo||t.disc.viol), clean=rated.filter(t=>t.disc.plan&&t.disc.sl&&!t.disc.over&&!t.disc.emo&&!t.disc.viol);
+  const avg=arr=>arr.length?arr.reduce((s,t)=>s+(+t.pnl||0),0)/arr.length:null, f=v=>v===null?'—':(v<0?'-':'+')+'$'+Math.abs(v).toFixed(2);
+  const kpi=(l,v,c)=>`<div class="result"><span>${l}</span><b class="${c||''}">${v}</b></div>`;
+  box.innerHTML=kpi('Rated trades',n)+kpi('Followed plan',pct('plan'))+kpi('Followed stop loss',pct('sl'))+kpi('Overtrading',cnt('over'),cnt('over')?'red':'')+kpi('Emotional entries',cnt('emo'),cnt('emo')?'red':'')+kpi('Rule violations',cnt('viol'),cnt('viol')?'red':'')+kpi('Avg PnL · clean trades ('+clean.length+')',f(avg(clean)))+kpi('Avg PnL · flagged trades ('+flagged.length+')',f(avg(flagged)));
+}
+
+// ======================= Backup & restore (JSON + CSV) =======================
+const BACKUP_MAX=5*1024*1024;
+function exportBackup(){
+  const data={format:'ctb-backup',version:2,app:'CTB',exportedAt:new Date().toISOString(),settings,watchlist,alerts,journal};   // no API keys exist client-side, so none can be in a backup
+  download('ctb-backup-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(data,null,2),'application/json');
+}
+function sanitizeCandidate(c){   // run the app's own sanitizer on a candidate WITHOUT touching live state
+  const keep={journal,alerts,watchlist,settings,EX0:EX};
+  try{
+    journal=Array.isArray(c.journal)?c.journal.map(x=>(x&&typeof x==='object')?{...x}:x):[]; alerts=Array.isArray(c.alerts)?c.alerts.map(x=>(x&&typeof x==='object')?{...x}:x):[]; watchlist=Array.isArray(c.watchlist)?[...c.watchlist]:[];
+    settings={...settings,...((c.settings&&typeof c.settings==='object'&&!Array.isArray(c.settings))?c.settings:{})}; sanitizeState();
+    return {journal,alerts,watchlist,settings};
+  } finally { journal=keep.journal; alerts=keep.alerts; watchlist=keep.watchlist; settings=keep.settings; EX=keep.EX0; }
+}
+const jSig=t=>[t.date,t.symbol,t.side,(+t.pnl).toFixed(4),t.setup||''].join('|');
+function parseCsv(text){
+  const rows=[]; let row=[], f='', q=false; text=String(text).replace(/^\ufeff/,'');
+  for(let i=0;i<text.length;i++){ const c=text[i];
+    if(q){ if(c==='"'){ if(text[i+1]==='"'){ f+='"'; i++; } else q=false; } else f+=c; }
+    else if(c==='"') q=true; else if(c===','){ row.push(f); f=''; }
+    else if(c==='\n'||c==='\r'){ if(c==='\r'&&text[i+1]==='\n') i++; row.push(f); f=''; if(row.length>1||row[0]!=='') rows.push(row); row=[]; }
+    else f+=c; }
+  if(f!==''||row.length){ row.push(f); rows.push(row); } return rows;
+}
+function journalFromCsv(text){
+  const rows=parseCsv(text); if(rows.length<2) return {error:'CSV has no data rows.'};
+  const head=rows[0].map(x=>String(x).trim().toLowerCase()), ix=n=>head.indexOf(n);
+  const need=['date','symbol','side','pnl'], missing=need.filter(n=>ix(n)<0); if(missing.length) return {error:'Missing CSV column(s): '+missing.join(', ')+'. Use a file exported by CTB.'};
+  const un=s=>/^'[=+\-@\t\r]/.test(s)?s.slice(1):s, yes=v=>String(v).trim().toLowerCase()==='yes', rated=v=>/^(yes|no)$/i.test(String(v).trim());
+  const out=[]; let skipped=0, id0=Date.now();
+  rows.slice(1,5001).forEach((r,k)=>{
+    const g=n=>ix(n)>=0?un(String(r[ix(n)]==null?'':r[ix(n)]).trim()):'';
+    const date=g('date'), symbol=normSymbol(g('symbol')), side=/^short$/i.test(g('side'))?'Short':/^long$/i.test(g('side'))?'Long':'', pnl=parseFloat(g('pnl'));
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^[A-Z0-9]{2,20}$/.test(symbol)||!side||!Number.isFinite(pnl)){ skipped++; return; }
+    const row={id:id0+k,date,symbol,side,pnl,setup:g('setup').slice(0,60),ex:EX,risk:Math.max(0,parseFloat(g('risk $'))||0),note:g('note').slice(0,200)};
+    const s=g('session'); if(['Asia','London','NewYork','Other'].includes(s)) row.session=s; const rm=parseFloat(g('r')); if(Number.isFinite(rm)&&Math.abs(rm)<1000) row.rMultiple=rm;
+    const dcols=[['plan','followed plan'],['sl','followed sl'],['over','overtrading'],['emo','emotional entry'],['viol','rule violation']];
+    if(dcols.some(([,c])=>rated(g(c)))) row.disc=dcols.reduce((o,[k2,c])=>{ o[k2]=yes(g(c)); return o; },{});
+    out.push(row);
+  });
+  return {journal:out,skipped};
+}
+function describeRestore(c,mode){
+  const have=new Set(journal.map(jSig)), haveId=new Set(journal.map(t=>String(t.id)));
+  const jNew=c.journal.filter(t=>!have.has(jSig(t))&&!haveId.has(String(t.id))), jDup=c.journal.length-jNew.length;
+  const aIds=new Set(alerts.map(x=>String(x.id))), aNew=c.alerts.filter(x=>!aIds.has(String(x.id)));
+  const wNew=c.watchlist.filter(s=>!watchlist.includes(s));
+  return {jNew,jDup,aNew,wNew,text:`Journal: ${c.journal.length} trades in file (${jNew.length} new, ${jDup} duplicates)\nAlerts: ${c.alerts.length} in file (${aNew.length} new)\nWatchlist: ${c.watchlist.length} coins (${wNew.length} new)`};
+}
+async function restoreRun(){
+  const msg=(t,bad)=>{ const e=$('restore-msg'); if(e){ e.textContent=t; e.className='small '+(bad?'red':'green'); } };
+  const file=$('restore-file')&&$('restore-file').files&&$('restore-file').files[0]; if(!file) return msg('Choose a backup file first (.json) or a journal CSV.',true);
+  if(file.size>BACKUP_MAX) return msg('File too large (max 5 MB). Nothing was changed.',true);
+  let text; try{ text=await file.text(); }catch(e){ return msg('Could not read the file. Nothing was changed.',true); }
+  const isCsv=/\.csv$/i.test(file.name)||!/^\s*[\[{]/.test(text), mode=isCsv?'merge':($('restore-mode').value==='replace'?'replace':'merge');
+  let cand;
+  if(isCsv){ const r=journalFromCsv(text); if(r.error) return msg(r.error+' Nothing was changed.',true); cand=sanitizeCandidate({journal:r.journal,alerts:[],watchlist:[]}); cand.skipped=r.skipped; }
+  else{
+    let obj; try{ obj=JSON.parse(text); }catch(e){ return msg('Invalid JSON file. Nothing was changed.',true); }
+    if(!obj||typeof obj!=='object'||Array.isArray(obj)) return msg('Not a CTB backup. Nothing was changed.',true);
+    if(obj.format&&obj.format!=='ctb-backup') return msg('Not a CTB backup (unknown format). Nothing was changed.',true);
+    if(obj.version!==undefined&&!(Number(obj.version)>=1&&Number(obj.version)<=2)) return msg('Backup version '+safe(obj.version)+' is not supported by this app version. Nothing was changed.',true);
+    if(!['journal','alerts','watchlist','settings'].some(k=>k in obj)) return msg('No journal, alerts, watchlist or settings found in this file. Nothing was changed.',true);
+    for(const k of ['journal','alerts','watchlist']) if(k in obj&&!Array.isArray(obj[k])) return msg('Corrupt backup: "'+k+'" must be a list. Nothing was changed.',true);
+    cand=sanitizeCandidate(obj);
+  }
+  const d=describeRestore(cand,mode);
+  if(!d.jNew.length&&!d.aNew.length&&!d.wNew.length&&mode==='merge') return msg('Nothing new to import: every entry already exists.',false);
+  const cloud=user?'\n\nYou are logged in: restored data will be uploaded to your cloud copy on the next sync.':'';
+  const head=mode==='replace'?'REPLACE all current journal, alerts, watchlist and settings on this device with the file contents?':'MERGE: add only the new entries from this file and keep everything you already have?';
+  if(!confirm(head+'\n\n'+d.text+(cand.skipped?`\nSkipped invalid CSV rows: ${cand.skipped}`:'')+cloud)) return msg('Cancelled. Nothing was changed.',false);
+  if(mode==='replace'&&user&&!confirm('This overwrites your CLOUD data with the file on the next sync. Continue?')) return msg('Cancelled. Nothing was changed.',false);
+  const snap={journal,alerts,watchlist,settings,at:Date.now()}; try{ localStorage.setItem('ctb-prerestore',JSON.stringify(snap)); }catch(e){}
+  if(mode==='replace'){ const keepEx=settings.exchange; journal=cand.journal; alerts=cand.alerts; watchlist=cand.watchlist.length?cand.watchlist:watchlist; settings={...settings,...cand.settings,exchange:keepEx}; }
+  else{
+    const ids=new Set(journal.map(t=>String(t.id))); let bump=Date.now();
+    d.jNew.forEach(t=>{ const r={...t}; while(ids.has(String(r.id))) r.id=++bump; ids.add(String(r.id)); journal.push(r); });
+    alerts=alerts.concat(d.aNew); watchlist=[...new Set([...watchlist,...d.wNew])].slice(0,50);
+  }
+  sanitizeState(); persist(); applyState();
+  msg(`Restored (${mode}). Journal +${mode==='replace'?cand.journal.length:d.jNew.length}, alerts +${mode==='replace'?cand.alerts.length:d.aNew.length}. You can undo this once.`,false);
+}
+function restoreUndo(){
+  let snap=null; try{ snap=JSON.parse(localStorage.getItem('ctb-prerestore')||'null'); }catch(e){}
+  const m=(t,bad)=>{ const e=$('restore-msg'); if(e){ e.textContent=t; e.className='small '+(bad?'red':'green'); } };
+  if(!snap) return m('No restore to undo.',true);
+  if(!confirm('Undo the last restore and go back to the data you had before it?'+(user?'\n\nThis will also sync to your cloud copy.':''))) return;
+  journal=snap.journal||[]; alerts=snap.alerts||[]; watchlist=snap.watchlist||[...defaultPairs]; settings={...settings,...(snap.settings||{})};
+  sanitizeState(); persist(); applyState(); try{ localStorage.removeItem('ctb-prerestore'); }catch(e){} m('Undone: previous data restored.',false);
+}
+function setupBackup(){
+  const on=(id,f)=>{ const e=$(id); if(e) e.addEventListener('click',f); };
+  on('backup-export',exportBackup); on('journal-export-2',()=>{ const b=$('journal-export'); if(b) b.click(); }); on('restore-run',restoreRun); on('restore-undo',restoreUndo);
+}
+
+// ======================= Cloud sync reliability (whole-document backend: merge instead of overwrite) =======================
+const hashStr=s=>{ let x=2166136261; for(let i=0;i<s.length;i++){ x^=s.charCodeAt(i); x=Math.imul(x,16777619); } return (x>>>0).toString(36)+'.'+s.length; };
+const stateHash=()=>hashStr(JSON.stringify({journal,watchlist,alerts,settings}));
+let cloudVer=null, lastPushedHash=null;
+const syncKey=k=>'ctb-'+k+'-'+(user?user.id:'');
+function loadSyncMeta(){ try{ cloudVer=localStorage.getItem(syncKey('cloudver')); lastPushedHash=localStorage.getItem(syncKey('pushed')); }catch(e){ cloudVer=null; lastPushedHash=null; } }
+function saveSyncMeta(){ try{ if(cloudVer) localStorage.setItem(syncKey('cloudver'),cloudVer); if(lastPushedHash) localStorage.setItem(syncKey('pushed'),lastPushedHash); localStorage.removeItem(syncKey('dirty')); }catch(e){} }
+function mergeFromCloud(data){   // union by id: nothing local and nothing from the other device is lost (deletions made elsewhere can come back; documented)
+  const before=journal.length+alerts.length+watchlist.length;
+  journal=byId(data.journal||[],journal); alerts=byId(data.alerts||[],alerts); watchlist=[...new Set([...(data.watchlist||[]),...watchlist])];
+  sanitizeState(); return Math.max(0,journal.length+alerts.length+watchlist.length-before);
+}
+
+// ---- Position alerts & exposure (Phase 5): derived ONLY from positions the exchange just returned; nothing is simulated ----
+let posPrev=null, posPrevCtx=''; const slNear=new Set();
+function pushAlertLog(msg){ try{ notify(msg); }catch(e){} alertLog.unshift({t:Date.now(),m:msg}); alertLog=alertLog.slice(0,20); try{ localStorage.setItem('ctb-alertlog',JSON.stringify(alertLog)); }catch(e){} try{ renderAlerts(); renderDashSummary(); }catch(e){} }
+function checkPositionAlerts(list,ctx){
+  const enabled=settings.posAlerts!==false;
+  if(enabled&&posPrev&&posPrevCtx===ctx){
+    list.forEach(p=>{ if(!posPrev.has(p.key)) pushAlertLog(`Position opened: ${p.symbol} ${p.side} ${p.qty}`); });
+    posPrev.forEach((p,k)=>{ if(!list.some(x=>x.key===k)){ pushAlertLog(`Position closed: ${p.symbol} ${p.side} (last unrealized ${p.pnl>=0?'+':'-'}$${Math.abs(p.pnl).toFixed(2)})`); slNear.delete(k); } });
+  }
+  if(enabled) list.forEach(p=>{
+    if(!(p.sl>0)) return; const dist=Math.abs(p.entry-p.sl), toSl=p.side==='long'?p.mark-p.sl:p.sl-p.mark;
+    if(dist>0&&toSl>0&&toSl/dist<=0.2){ if(!slNear.has(p.key)){ slNear.add(p.key); pushAlertLog(`Near stop loss: ${p.symbol} ${p.side}, ${(toSl/p.mark*100).toFixed(2)}% from SL`); } }
+    else if(toSl/dist>0.35) slNear.delete(p.key);
+  });
+  posPrev=new Map(list.map(p=>[p.key,p])); posPrevCtx=ctx;
+}
+function renderExposure(){
+  const el=$('tr-exposure'); if(!el) return; const ps=overlayPositions||[];
+  if(!ps.length){ el.textContent='Exposure: no open positions.'; return; }
+  const notional=p=>p.qty*(p.mark>0?p.mark:p.entry), L=ps.filter(p=>p.side==='long').reduce((s,p)=>s+notional(p),0), S=ps.filter(p=>p.side==='short').reduce((s,p)=>s+notional(p),0), tot=L+S;
+  const bal=effectiveBalance(), mgn=ps.every(p=>p.lev>0)?ps.reduce((s,p)=>s+notional(p)/p.lev,0):null, f=n=>'$'+n.toLocaleString('en-US',{maximumFractionDigits:0});
+  el.textContent=`Exposure ${f(tot)}${bal>0?' ('+(tot/bal).toFixed(2)+'× balance)':''} · Long ${f(L)} / Short ${f(S)}${mgn!==null?' · Est. margin '+f(mgn):' · margin unknown (leverage not reported for every position)'}`;
+}
 function setupWorkspaces(){
-  const mk=cls=>WS.map(w=>`<button type="button" class="${cls}" data-wsbtn="${w.id}" title="${safe(w.bn)}"><span class="ni">${w.ic}</span><span class="nt">${safe(w.bn)}</span></button>`).join('');
-  $('ws-nav').innerHTML=mk('wsb'); $('ws-bar').innerHTML=mk('wsbb');
+  const mk=(cls,list)=>list.map(w=>`<button type="button" class="${cls}" data-wsbtn="${w.id}" title="${safe(w.bn)}"><span class="ni">${w.ic}</span><span class="nt">${safe(w.bn)}</span></button>`).join('');
+  $('ws-nav').innerHTML=mk('wsb',WS);
+  $('ws-bar').innerHTML=mk('wsbb',WS.filter(w=>WS_BAR_PRIMARY.includes(w.id)))+'<button type="button" class="wsbb-more" id="ws-more" title="More"><span class="ni">☰</span><span class="nt">More</span></button>';
+  $('ws-more').addEventListener('click',()=>{ const sb=document.querySelector('.sidebar'); if(sb) sb.classList.toggle('open'); });
   [$('ws-nav'),$('ws-bar')].forEach(box=>box.addEventListener('click',e=>{
     const b=e.target.closest&&e.target.closest('[data-wsbtn]'); if(!b) return;
     applyWorkspace(b.dataset.wsbtn,true); const sb=document.querySelector('.sidebar'); if(sb) sb.classList.remove('open');
   }));
   $('ws-chips').addEventListener('click',e=>{ const b=e.target.closest&&e.target.closest('[data-goto]'); if(b) goPanel(b.dataset.goto); });
   setupCollapsible();
-  let saved='market'; try{ saved=localStorage.getItem('ctb-ws')||'market'; }catch(e){}
+  let saved='dashboard'; try{ saved=localStorage.getItem('ctb-ws')||'dashboard'; }catch(e){}
   applyWorkspace(saved,false);
 }
 
@@ -500,8 +738,8 @@ async function runMTF(){
   tfs.forEach(tf=>{$('mtf-'+tf).textContent='যাচাই…'; $('mtf-'+tf).className='';});
   const res=await Promise.all(tfs.map(async tf=>{
     try{
-      const closes=(await klines(sym,tf,100)).map(c=>+c[4]), e9=calcEMA(closes,9), e21=calcEMA(closes,21), p=closes[closes.length-1];
-      const s=p>e9&&e9>e21?'Bullish':p<e9&&e9<e21?'Bearish':'Neutral';
+      const closes=(await klines(sym,tf,100)).slice(0,-1).map(c=>+c[4]);   // CLOSED candles only (forming candle dropped)
+      const s=CTB.mtfBias(closes); if(!s) throw new Error('few candles');
       if(g!==mtfGen) return 'Stale';
       const el=$('mtf-'+tf); el.textContent=s; el.className=s==='Bullish'?'green':s==='Bearish'?'red':'muted'; return s;
     }catch(e){ $('mtf-'+tf).textContent='Error'; return 'Error'; }
@@ -575,7 +813,7 @@ async function runFunding(){
   if(sym!==selectedSymbol||ex!==EX) return;
   d=d||{}; const set=(id,t,c='')=>{const e=$(id); if(e){e.textContent=t; e.className=c;}}, hrs=d.hours||8;
   if(Number.isFinite(d.rate)){
-    o.rate=d.rate*(8/hrs);
+    o.rate=CTB.fundingFromRaw(d.rate,hrs).rate;
     set('fund-rate',d.rate.toFixed(4)+'%',Math.abs(o.rate)>0.05?'yellow':'');
     set('fund-note',(d.rate>0?'লং → শর্টকে ফি':d.rate<0?'শর্ট → লংকে ফি':'')+(hrs!==8?' · প্রতি '+hrs+' ঘণ্টা':''),'small muted');
     const ms=d.next-Date.now(); set('fund-next',Number.isFinite(ms)?`${Math.max(0,Math.floor(ms/3.6e6))}h ${Math.max(0,Math.floor(ms%3.6e6/6e4))}m`:'—');
@@ -745,7 +983,7 @@ function apSymbolPool(){
   const rows=[...tickers.values()].filter(t=>t.symbol.endsWith('USDT')&&Number.isFinite(t.quoteVolume)).sort((a,b)=>b.quoteVolume-a.quoteVolume).slice(0,topN).map(t=>t.symbol);
   return rows.length?rows:[...defaultPairs];
 }
-const AP_WORKER_URLS=['./analysis.worker.js','./analysis_worker.js'];   // tries both spellings of the file name
+const AP_WORKER_URLS=['./analysis.worker.js'];   // file is analysis.worker.js (renamed from 'analysis worker.js'); if it cannot load we fall back to the main thread
 let apWorkerIdx=0;
 function ensureApWorker(){
   if(apWorker) return apWorker;
@@ -817,9 +1055,9 @@ async function apMtfMain(sym){
   const tfs=['5m','15m','1h','4h'], res=await Promise.allSettled(tfs.map(tf=>klines(sym,tf,100))), per={}; let partial=false;
   tfs.forEach((tf,i)=>{
     const r=res[i]; if(r.status!=='fulfilled'){ per[tf]='Neutral'; partial=true; return; }
-    const cl=r.value.map(c=>+c[4]); if(cl.length<22){ per[tf]='Neutral'; partial=true; return; }
-    const e9=emaF(cl,9), e21=emaF(cl,21), p=cl[cl.length-1];
-    per[tf]=p>e9&&e9>e21?'Bullish':p<e9&&e9<e21?'Bearish':'Neutral';
+    const cl=r.value.slice(0,-1).map(c=>+c[4]), b=CTB.mtfBias(cl);   // CLOSED candles only
+    if(!b){ per[tf]='Neutral'; partial=true; return; }
+    per[tf]=b;
   });
   return {per,sym,partial};
 }
@@ -833,7 +1071,7 @@ async function apRunOnceMain(){
     try{
       const raw=await klines(s,tf,300), mtf=await apMtfMain(s), ltfTf=(CTB.LTF_MAP||{})[tf]||'', ltfOn=!!settings.ltfConfirm;
       let ltf=null; if(ltfOn&&ltfTf){ try{ ltf=await klines(s,ltfTf,200); }catch(e){ ltf=null; } }
-      let fund=null; try{ const d=await fundingData(s,EX); if(Number.isFinite(d.rate)){ const h=d.hours||8; fund={rate:d.rate*(8/h),raw:d.rate,hours:h}; } }catch(e){}
+      let fund=null; try{ const d=await fundingData(s,EX); if(Number.isFinite(d.rate)){ fund=CTB.fundingFromRaw(d.rate,d.hours||8); } }catch(e){}
       const R=CTB.runSignal({symbol:s,tf,candles:raw,mtf,fund,ltfConfirm:ltfOn,ltfTf,ltf,minScore});   // identical to the worker and Master AI
       const sig=R.sig, status=sig.finalStatus, smc=R.smc, price=R.price;
       apStats.scanned++; if(status==='READY'){ apStats.ready++; pushSignalAlert({symbol:s,tf,price,score:sig.score,dir:sig.dir,plan:sig.plan}); }
@@ -925,10 +1163,14 @@ function setupBacktest(){
       const raw=(await klinesPaged(sym,tf,lim,EX,num('bt-shift',0))).slice(0,-1);   // drop the still-forming candle
       if(!window.Backtest||!window.Backtest.runBacktest){ $('bt-status').textContent='backtest.js লোড হয়নি'; return; }
       $('bt-status').textContent='হিসাব চলছে…';
-      const res=window.Backtest.runBacktest(raw,{tf,symbol:sym,entryMode:mode,riskPct:risk,feePct:fee,balance:bal,minScore:minscore,exitMode,leverage:lev,diag:wantDiag,slippagePct:num('bt-slip',0.02)});
+      const ctxNotes=[]; let ctx=null; const useCtx=!$('bt-realctx')||$('bt-realctx').checked;
+      if(useCtx){ $('bt-status').textContent='HTF / funding ডেটা লোড হচ্ছে…'; try{ ctx=await btContext(sym,tf,raw,ctxNotes); }catch(e){ ctxNotes.push('context load failed → approximation'); } }
+      $('bt-status').textContent='হিসাব চলছে…';
+      const res=window.Backtest.runBacktest(raw,{tf,symbol:sym,entryMode:mode,riskPct:risk,feePct:fee,balance:bal,minScore:minscore,exitMode,leverage:lev,diag:wantDiag,slippagePct:num('bt-slip',0.02),ctx,ltfConfirm:!!settings.ltfConfirm});
+      res.ctxNotes=ctxNotes;
       if(res.error){ $('bt-status').textContent=res.error; return; }
       btLast=res;
-      $('bt-status').textContent=`${res.trades.length} trade · শেষ ব্যালেন্স ${fmtMoney(res.stats.finalBalance)}`;
+      $('bt-status').textContent=`${res.trades.length} trade · শেষ ব্যালেন্স ${fmtMoney(res.stats.finalBalance)} · Inputs: HTF ${res.context&&res.context.htfReal.length?'real('+res.context.htfReal.join(',')+')':'approx'} · LTF ${res.context&&res.context.ltf?'real':'off'} · Funding ${res.context&&res.context.funding?'real':'neutral'}${res.ctxNotes&&res.ctxNotes.length?' · ⚠ '+res.ctxNotes.join('; '):''}`;
       const kpi=(l,v,c)=>{c=c||'';return `<div class="result"><span>${l}</span><b class="${c}">${v}</b></div>`;};
       $('bt-kpi').innerHTML=
         kpi('Trades',res.stats.n)+
@@ -996,7 +1238,8 @@ async function runBtBatch(){
       const sym=pool[k]; st.textContent=`ব্যাচ ${k+1}/${pool.length}: ${sym}…`;
       try{
         const raw=(await klinesPaged(sym,tf,lim,EX,num('bt-shift',0))).slice(0,-1);
-        const r=window.Backtest.runBacktest(raw,{tf,symbol:sym,entryMode:mode,exitMode,riskPct:risk,feePct:fee,balance:bal,minScore:minscore,leverage:lev,diag:true,slippagePct:num('bt-slip',0.02)});
+        let ctx=null; if(!$('bt-realctx')||$('bt-realctx').checked){ try{ ctx=await btContext(sym,tf,raw,[]); }catch(e){ ctx=null; } }
+        const r=window.Backtest.runBacktest(raw,{tf,symbol:sym,entryMode:mode,exitMode,riskPct:risk,feePct:fee,balance:bal,minScore:minscore,leverage:lev,diag:true,slippagePct:num('bt-slip',0.02),ctx,ltfConfirm:!!settings.ltfConfirm});
         if(r.error||!r.diag){ per.push({sym,err:true}); }
         else { pooled=pooled.concat(r.diagSamples); per.push({sym,n:r.diag.n,avgR:r.diag.avgR,edge:r.diag.edge,edgeN:r.diag.edgeN,rn:r.stats.n,rR:r.stats.avgR}); rN+=r.stats.n; rSum+=r.stats.avgR*r.stats.n; }
       }catch(e){ per.push({sym,err:true}); }
@@ -1103,17 +1346,18 @@ function setupEvents(){
   ['market-search','market-sort','market-limit'].forEach(i=>$(i).addEventListener(i==='market-search'?'input':'change',renderMarketTable));
   $('refresh-market').addEventListener('click',fetchMarket);
   $('market-search-clear').addEventListener('click',()=>{$('market-search').value=''; renderMarketTable();});
+  { const pc=$('pos-alert-on'); if(pc) pc.addEventListener('change',()=>{ settings.posAlerts=pc.checked; persist(); }); }
   $('journal-add').addEventListener('click',()=>{
     const symbol=normSymbol($('j-symbol').value||''), pnl=parseFloat($('j-pnl').value), date=$('j-date').value||new Date().toISOString().slice(0,10), setup=$('j-setup').value.trim();
     if(!$('j-symbol').value.trim()||isNaN(pnl)){alert('সঠিক তথ্য দিন।'); return;}
-    const risk=parseFloat($('j-risk').value), row={id:Date.now(),date,symbol,side:$('j-side').value,pnl,setup,ex:EX,risk:risk>0?risk:0}; const rr=rOf(pnl,row.risk); if(rr!==undefined) row.rMultiple=+rr.toFixed(3); journal.push(row); persist(); renderJournal(); $('j-pnl').value=''; $('j-setup').value=''; $('j-risk').value='';
+    const risk=parseFloat($('j-risk').value), row={id:Date.now(),date,symbol,side:$('j-side').value,pnl,setup,ex:EX,risk:risk>0?risk:0,disc:readDiscipline()}; const rr=rOf(pnl,row.risk); if(rr!==undefined) row.rMultiple=+rr.toFixed(3); journal.push(row); resetDiscipline(); persist(); renderJournal(); $('j-pnl').value=''; $('j-setup').value=''; $('j-risk').value='';
   });
   $('journal-clear').addEventListener('click',()=>{ if(confirm('সব ট্রেড মুছবেন?')){journal=[]; persist(); renderJournal();} });
   $('journal-export').addEventListener('click',()=>{
     const rows=journalCsvRows();
     download('journal.csv','\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\n'),'text/csv;charset=utf-8');
   });
-  $('export-data').addEventListener('click',()=>download('terminal-data.json',JSON.stringify({settings,watchlist,alerts,journal},null,2),'application/json'));
+  $('export-data').addEventListener('click',exportBackup);
   $('watch-add').addEventListener('click',()=>{ const v=$('watch-add-symbol').value.trim(); if(v){const s=normSymbol(v); if(!watchlist.includes(s)){watchlist.push(s); persist(); renderWatchlist(); connectSocket();}} $('watch-add-symbol').value=''; });
   $('settings-save').addEventListener('click',()=>{
     if(!user||!access||!access.canTrade) settings.balance=+$('setting-balance').value||0; else settings.balance=effectiveBalance();
@@ -1144,10 +1388,23 @@ const authMsg=(t,bad)=>{const e=$('auth-msg'); e.textContent=t; e.className='not
 const openAuth=o=>{$('auth-modal').style.display=o?'flex':'none'; if(o) $('auth-msg').textContent='';};
 async function cloudPush(){
   if(!sb||!user) return;
-  try{ setSync('সেভ হচ্ছে…'); const {error}=await sb.from('user_data').upsert({user_id:user.id,journal,watchlist,alerts,settings,updated_at:new Date().toISOString()}); if(error) throw error; setSync('Synced ✓','good-status'); }
-  catch(e){ setSync('Sync ব্যর্থ','bad-status'); }
+  const h=stateHash(); if(h===lastPushedHash){ setSync('Synced ✓ '+new Date().toLocaleTimeString(),'good-status'); try{ localStorage.removeItem(syncKey('dirty')); }catch(e){} return; }   // nothing changed since the last upload
+  try{
+    setSync('সেভ হচ্ছে…');
+    const {data:cur,error:e0}=await sb.from('user_data').select('*').eq('user_id',user.id).maybeSingle(); if(e0) throw e0;
+    let merged=0;
+    if(cur&&cur.updated_at&&cur.updated_at!==cloudVer){      // the cloud copy changed since we last synced (another device): merge, never overwrite
+      merged=mergeFromCloud(cur);
+      try{ localStorage.setItem('ctb-journal',JSON.stringify(journal)); localStorage.setItem('ctb-watchlist',JSON.stringify(watchlist)); localStorage.setItem('ctb-alerts',JSON.stringify(alerts)); }catch(e){}
+      if(merged>0){ renderJournal(); renderWatchlist(); renderAlerts(); toast('Merged '+merged+' item(s) from another device'); }
+    }
+    const stamp=new Date().toISOString();
+    const {error}=await sb.from('user_data').upsert({user_id:user.id,journal,watchlist,alerts,settings,updated_at:stamp}); if(error) throw error;
+    cloudVer=stamp; lastPushedHash=stateHash(); saveSyncMeta();
+    setSync((merged>0?'Synced ✓ (merged '+merged+') ':'Synced ✓ ')+new Date().toLocaleTimeString(),'good-status');
+  }catch(e){ setSync('Sync ব্যর্থ — আবার চেষ্টা হবে','bad-status'); clearTimeout(saveTimer); saveTimer=setTimeout(()=>{saveTimer=null; cloudPush();},30000); }
 }
-function scheduleCloudSave(){ if(!sb||!user) return; clearTimeout(saveTimer); saveTimer=setTimeout(()=>{saveTimer=null; cloudPush();},1500); }
+function scheduleCloudSave(){ if(!sb||!user) return; try{ localStorage.setItem(syncKey('dirty'),'1'); }catch(e){} setSync('Pending…'); clearTimeout(saveTimer); saveTimer=setTimeout(()=>{saveTimer=null; cloudPush();},1500); }
 function applyState(){
   applyTheme(); renderJournal(); renderWatchlist(); renderAlerts();
   $('setting-balance').value=settings.balance; $('setting-ltf').checked=!!settings.ltfConfirm; $('setting-live-confirm').checked=!!settings.liveConfirm; syncBalanceUI();
@@ -1158,15 +1415,17 @@ async function cloudPull(){
   try{
     setSync('লোড হচ্ছে…');
     const {data,error}=await sb.from('user_data').select('*').eq('user_id',user.id).maybeSingle(); if(error) throw error;
-    const flag='ctb-synced-'+user.id; let first=true; try{ first=!localStorage.getItem(flag); }catch(e){}
+    loadSyncMeta(); let dirty=false; const flag='ctb-synced-'+user.id; let first=true; try{ first=!localStorage.getItem(flag); }catch(e){}
     if(data){
       const keep={symbol:settings.symbol,interval:settings.interval,exchange:settings.exchange};
-      if(first){ journal=byId(data.journal||[],journal); alerts=byId(data.alerts||[],alerts); watchlist=[...new Set([...(data.watchlist||[]),...watchlist])]; }
+      try{ dirty=localStorage.getItem(syncKey('dirty'))==='1'; }catch(e){}
+      if(first||dirty){ mergeFromCloud(data); }   // first login on this device, or local changes not yet uploaded: merge so nothing is lost
       else { journal=data.journal||[]; alerts=data.alerts||[]; if(data.watchlist&&data.watchlist.length) watchlist=data.watchlist; }
+      cloudVer=data.updated_at||cloudVer; try{ if(cloudVer) localStorage.setItem(syncKey('cloudver'),cloudVer); }catch(e){}
       settings={...settings,...(data.settings||{}),...keep}; sanitizeState(); applyState();
     }
     try{ localStorage.setItem(flag,'1'); }catch(e){}
-    if(first||!data) persist(); else setSync('Synced ✓','good-status');
+    if(first||!data||dirty) persist(); else { lastPushedHash=stateHash(); saveSyncMeta(); setSync('Synced ✓ '+new Date().toLocaleTimeString(),'good-status'); }
   }catch(e){ setSync('Sync ব্যর্থ','bad-status'); }
   pulling=false;
 }
@@ -1382,11 +1641,13 @@ function setupAuth(){
     setTimeout(()=>onUser(session&&session.user),0);
   });
   };
-  const loadScript=src=>new Promise((res,rej)=>{ const t=document.createElement('script'); t.src=src; t.onload=res; t.onerror=()=>rej(new Error(src)); document.head.appendChild(t); });
+  const loadScript=(src,integrity)=>new Promise((res,rej)=>{ const t=document.createElement('script'); t.src=src; if(integrity){ t.integrity=integrity; t.crossOrigin='anonymous'; } t.onload=res; t.onerror=()=>rej(new Error(src)); document.head.appendChild(t); });
   async function ensureSb(){
     if(sb) return sb;
-    const srcs=['supabase.js','https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0/dist/umd/supabase.js','https://unpkg.com/@supabase/supabase-js@2.45.0/dist/umd/supabase.js','https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'];
-    for(const src of srcs){ if(window.supabase) break; try{ await loadScript(src); }catch(e){} }
+    // local copy first (byte-identical to official 2.45.0). CDN fallbacks are PINNED to 2.45.0 and verified with Subresource Integrity (the unpinned '@2' fallback was removed).
+    const SRI='sha384-dGnL7r9uccC9TdSdE05clTJ6esxMU42XBQ1/BWLzKQOBi7qR1aCMRIi0LzUmexIg';
+    const srcs=[['supabase.js'],['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.0/dist/umd/supabase.js',SRI],['https://unpkg.com/@supabase/supabase-js@2.45.0/dist/umd/supabase.js',SRI]];
+    for(const [src,sri] of srcs){ if(window.supabase) break; try{ await loadScript(src,sri); }catch(e){} }
     if(window.supabase&&!sb){ try{ sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}); hookAuth(); }catch(e){ sb=null; } }
     return sb;
   }
@@ -1542,7 +1803,7 @@ async function trStatus(){
   const env=trEnv(), live=env==='live', nm=EXCH[EX].name;
   $('tr-banner').style.display=live?'':'none'; $('tr-live-ctl').style.display=live?'':'none';
   $('tr-banner').textContent=`🔴 ${nm} LIVE মোড: এখানকার অর্ডার আসল টাকায় যাবে।`;
-  $('tr-badge').textContent=live?`🔴 ${nm} LIVE`:env==='demo'?`${nm} DEMO`:`${nm} TESTNET`; $('tr-badge').className=live?'badge live':'badge';
+  $('tr-badge').textContent=live?`🔴 ${nm} LIVE`:env==='demo'?`${nm} DEMO`:`${nm} TESTNET`; $('tr-badge').className=live?'badge live':'badge'; { const tp=$('trade-panel'); tp.classList.remove('env-live','env-demo','env-testnet'); tp.classList.add(live?'env-live':env==='demo'?'env-demo':'env-testnet'); const dh=document.querySelector('#tr-pos-dock h3'); if(dh) dh.textContent='Open Positions · '+(live?'LIVE':env==='demo'?'DEMO':'TESTNET'); }
   $('tr-place').textContent=live?`🔴 Place LIVE Order`:env==='demo'?'Place Order (Demo)':'Place Order (Testnet)';
   if(!user||!access||!access.canTrade) return;
   try{
@@ -1582,6 +1843,17 @@ function setChartView(v){
   tv.style.display=v==='pos'?'none':''; pc.classList.toggle('on',v==='pos'); b.classList.toggle('active',v==='pos');
   if(window.CTBPos){ if(v==='pos'){ CTBPos.setSymbol(selectedSymbol,selectedInterval); CTBPos.show(); } else CTBPos.hide(); }
 }
+// Layout only: on wide screens the existing positions table (same element, same ids/handlers) is shown under the chart; narrow screens keep it inside the ticket.
+function setupPosDock(){
+  const dock=$('tr-pos-dock'), tb=$('tr-table'); if(!dock||!tb||!window.matchMedia) return;
+  const wrap=tb.closest('.table-wrap'); if(!wrap) return; const home=wrap.parentNode;
+  const box=document.createElement('div'); box.id='tr-pos-wrap'; home.insertBefore(box,wrap);
+  const ex=document.createElement('div'); ex.id='tr-exposure'; ex.className='small muted'; ex.style.margin='0 0 8px'; box.appendChild(ex); box.appendChild(wrap);
+  const marker=document.createComment('tr-pos-home'); home.insertBefore(marker,box);
+  const mq=window.matchMedia('(min-width:1180px)');
+  const place=()=>{ if(mq.matches){ dock.appendChild(box); box.style.marginTop='0'; } else { home.insertBefore(box,marker.nextSibling); box.style.marginTop='12px'; } };
+  (mq.addEventListener?mq.addEventListener('change',place):mq.addListener(place)); place();
+}
 function initOverlay(){
   const b=$('pos-view-toggle'); if(!b||!window.CTBPos) return;
   CTBPos.init({container:$('pos-chart'),getKlines:(sym,tf)=>klines(sym,tf,500),theme:settings.theme,t:(k)=>(window.CTBI18n?CTBI18n.t(k):k),onPick:sym=>selectSymbol(sym)});
@@ -1599,7 +1871,7 @@ async function refreshTrade(silent){
     const a=await tradeCall({action:'account',env:envNow});
     if(envNow!==trEnv()||exNow!==EX) return;
     balancesByEnv[exNow][envNow]=a.balance; balanceSyncReady=true; syncBalanceUI(); renderRiskWarnings(); syncJournalPnl();
-    $('tr-bal').textContent=fmtMoney(a.balance); $('tr-avail').textContent=fmtMoney(a.available); $('tr-count').textContent=a.positions.length; overlayPositions=buildOverlayPositions(a.positions,envNow); syncOverlay();
+    $('tr-bal').textContent=fmtMoney(a.balance); $('tr-avail').textContent=fmtMoney(a.available); $('tr-count').textContent=a.positions.length; overlayPositions=buildOverlayPositions(a.positions,envNow); dashAcctAt=Date.now(); syncOverlay(); renderDashSummary(); checkPositionAlerts(overlayPositions,EX+'|'+envNow); renderExposure();
     $('tr-table').innerHTML=a.positions.map(p=>`<tr><td>${safe(p.symbol)}</td><td class="${p.amt>0?'green':'red'}">${p.amt>0?'Long':'Short'} ${Math.abs(p.amt)}</td><td>$${fmtPrice(p.entry)}</td><td>$${fmtPrice(p.mark)}</td><td class="${p.pnl>=0?'green':'red'}">${fmtMoney(p.pnl)}</td><td><button data-close-pos="${safe(p.symbol)}">Close</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">কোনো খোলা পজিশন নেই।</td></tr>';
     const hadErr=trFails>0; trFails=0; $('tr-updated').textContent='শেষ আপডেট: '+new Date().toLocaleTimeString();
     if(!silent||hadErr) trMsg(hadErr?'আবার সংযুক্ত।':'আপডেট হয়েছে।');
@@ -1656,7 +1928,7 @@ function setupTrade(){
 const TFS=['5m','15m','1h','4h','1d'];
 function sanitizeState(){
   watchlist=[...new Set((Array.isArray(watchlist)?watchlist:[]).map(x=>normSymbol(x)).filter(x=>/^[A-Z0-9]{2,20}USDT$/.test(x)))].slice(0,50); if(!watchlist.length) watchlist=[...defaultPairs];
-  journal=(Array.isArray(journal)?journal:[]).filter(t=>t&&typeof t==='object').slice(0,5000).map(t=>({id:Number(t.id)||Date.now(),date:String(t.date||'').slice(0,10),symbol:String(t.symbol||'').slice(0,30),side:t.side==='Short'?'Short':'Long',setup:String(t.setup||'').slice(0,60),pnl:Number(t.pnl)||0,open:t.open===true,ts:Number(t.ts)||0,env:['testnet','demo','live'].includes(t.env)?t.env:'',ex:t.ex==='bybit'?'bybit':'binance',risk:(Number(t.risk)>0&&Number(t.risk)<1e9)?Number(t.risk):0,session:['Asia','London','NewYork','Other'].includes(t.session)?t.session:'',note:String(t.note||'').slice(0,200),...['sl','tp','lev','qty'].reduce((o,k)=>{ const v=Number(t[k]); if(v>0&&v<1e12) o[k]=v; return o; },{}),...(Number.isFinite(Number(t.rMultiple))&&t.rMultiple!==null&&t.rMultiple!==''&&Math.abs(Number(t.rMultiple))<1000?{rMultiple:Number(t.rMultiple)}:{})}));
+  journal=(Array.isArray(journal)?journal:[]).filter(t=>t&&typeof t==='object').slice(0,5000).map(t=>({id:Number(t.id)||Date.now(),date:String(t.date||'').slice(0,10),symbol:String(t.symbol||'').slice(0,30),side:t.side==='Short'?'Short':'Long',setup:String(t.setup||'').slice(0,60),pnl:Number(t.pnl)||0,open:t.open===true,ts:Number(t.ts)||0,env:['testnet','demo','live'].includes(t.env)?t.env:'',ex:t.ex==='bybit'?'bybit':'binance',risk:(Number(t.risk)>0&&Number(t.risk)<1e9)?Number(t.risk):0,session:['Asia','London','NewYork','Other'].includes(t.session)?t.session:'',note:String(t.note||'').slice(0,200),...(t.disc&&typeof t.disc==='object'?{disc:['plan','sl','over','emo','viol'].reduce((o,k)=>{ o[k]=t.disc[k]===true; return o; },{})}:{}),...['sl','tp','lev','qty'].reduce((o,k)=>{ const v=Number(t[k]); if(v>0&&v<1e12) o[k]=v; return o; },{}),...(Number.isFinite(Number(t.rMultiple))&&t.rMultiple!==null&&t.rMultiple!==''&&Math.abs(Number(t.rMultiple))<1000?{rMultiple:Number(t.rMultiple)}:{})}));
   alerts=(Array.isArray(alerts)?alerts:[]).filter(a=>a&&typeof a==='object').slice(0,200).map(a=>{ a.id=Number(a.id)||Date.now(); a.symbol=normSymbol(a.symbol||''); if(!EXCH[a.ex]) a.ex='binance'; if(a.tf&&!TFS.includes(a.tf)) a.tf='15m'; return a; });
   settings.refresh=Math.min(300000,Math.max(5000,Number(settings.refresh)||30000)); settings.balance=Math.max(0,Number(settings.balance)||0);
   settings.ltfConfirm=settings.ltfConfirm===true; settings.liveConfirm=settings.liveConfirm===true;
@@ -1669,7 +1941,8 @@ function init(){
   $('j-date').value=new Date().toISOString().slice(0,10);
   $('setting-balance').value=settings.balance;
   $('setting-refresh').value=String(settings.refresh); $('setting-language').value=settings.language;
-  initOverlay(); setupEvents(); setupAuth(); setupTrade(); setupAccess(); setupBalanceWarn(); setupAlerts(); setupNav(); setupWorkspaces(); setupExchange(); setupCalcCopy(); setupPWA(); setupAutopilot(); setupBacktest(); setupTelegram(); setupTicket();
+  $('setting-ltf').checked=!!settings.ltfConfirm; $('setting-live-confirm').checked=!!settings.liveConfirm;   // reflect saved toggles at startup (previously only after a cloud load, so Save could silently switch them off)
+  initOverlay(); setupPosDock(); setupMarketTabs(); setupBackup(); setupEvents(); setupAuth(); setupTrade(); setupAccess(); setupBalanceWarn(); setupAlerts(); setupNav(); setupWorkspaces(); setupExchange(); setupCalcCopy(); setupPWA(); setupAutopilot(); setupBacktest(); setupTelegram(); setupTicket();
   if($('fib-scan')) $('fib-scan').addEventListener('click',runFibScan);
   renderWatchlist(); renderMiniCards(); renderJournal(); renderAlerts(); updateKillZones();
   selectedSymbol=normSymbol(settings.symbol||'BTCUSDT'); selectedInterval=settings.interval||'15m';

@@ -492,12 +492,29 @@ function runSignal(o) {
   return { sig: sig, smc: smc, price: price, fresh: fresh, closed: closed };
 }
 
+
+// ---- Shared helpers (Phase 3: one definition used by page, worker, main-thread fallback and backtest) ----
+// MTF bias for ONE timeframe from CLOSED candles only (callers must drop the still-forming candle). Same rule as before:
+// Bullish = price > EMA9 > EMA21, Bearish = price < EMA9 < EMA21, else Neutral. Returns null when there are too few closed candles.
+const MTF_TFS = ['5m', '15m', '1h', '4h'];
+function mtfBias(closedCloses) {
+  if (!Array.isArray(closedCloses) || closedCloses.length < 22) return null;
+  const e9 = ema(closedCloses, 9), e21 = ema(closedCloses, 21), p = closedCloses[closedCloses.length - 1];
+  return (p > e9 && e9 > e21) ? 'Bullish' : (p < e9 && e9 < e21) ? 'Bearish' : 'Neutral';
+}
+// Funding normalisation: input is the exchange rate in PERCENT for one funding interval of `hours`; output rate is the 8h-equivalent percent.
+function fundingFromRaw(ratePct, hours) {
+  const h = +hours > 0 ? +hours : 8;
+  return { rate: ratePct * (8 / h), raw: ratePct, hours: h };
+}
+
 const api = { runSignal: runSignal, finalStatus: finalStatus, checkFreshness: checkFreshness, ltfConfirm: ltfConfirm, LTF_MAP: LTF_MAP,
   ema: ema, rsi: rsi, liqVol: liqVol, smcAnalyze: smcAnalyze,
   fibPx: fibPx, fibExt: fibExt, fibState: fibState,
   SIG: SIG, SIG_MAX: SIG_MAX, kzNow: kzNow,
   sigPlan: sigPlan, sigScore: sigScore, computeSignal: computeSignal,
-  journalStats: journalStats, sectorOf: sectorOf, correlationBlock: correlationBlock
+  journalStats: journalStats, sectorOf: sectorOf, correlationBlock: correlationBlock,
+  mtfBias: mtfBias, MTF_TFS: MTF_TFS, fundingFromRaw: fundingFromRaw
 };
 root.CTB = api;
 if (typeof self !== 'undefined') self.CTB = api;

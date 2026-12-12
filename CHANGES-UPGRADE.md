@@ -20,3 +20,12 @@
 - SL/TP/leverage come from the exchange response if the `trade` function returns them; otherwise from the in-app journal entry of that order. Positions opened elsewhere show Entry only. Hedge-mode position ids are read if present (positionIdx/positionSide) but were not verifiable without the backend.
 - Language: phrase-level translator over the existing text (517 phrases). Some dynamic sentences are assembled from fragments and may read slightly awkwardly. English-only labels stay English in Bangla mode.
 - Not tested against real Binance/Bybit/Supabase: all exchange and auth calls were mocked.
+
+---
+# Layout redesign (workspace)
+Modified: index.html (layout CSS block + #tr-pos-dock container), app.js (setupPosDock: moves the existing positions table), sw.js (cache ctb-v10). Nothing else touched.
+- >=1180px: grid 65% chart / 35% ticket (ticket min 360px), aligned at top. Chart height = clamp(380px, 100vh-250px, 720px) (short screens: 340px min); no longer stretched to the ticket.
+- Ticket keeps natural height; if taller than the screen it is sticky and scrolls inside itself (single scrollbar).
+- Existing positions table (same element/ids/handlers) shows under the chart on wide screens, returns into the ticket when narrower.
+- <1180px: stacked; chart clamp(340px,58vh,560px); mobile (<=700px) unchanged at 320px.
+- Tip for 1366px screens: the left menu's collapse (rail) mode gives the chart more room.
