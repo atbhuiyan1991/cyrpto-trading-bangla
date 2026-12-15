@@ -1,0 +1,825 @@
+<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ATB SMC Sequence ব্যাকটেস্ট</title>
+<style>
+:root{--bg:#fff;--fg:#16181d;--mut:#6b7280;--card:#f4f5f7;--line:#dfe2e7;--acc:#2563eb;--g:#0a8f4d;--r:#d03a3a}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--fg:#e8eaee;--mut:#9aa3b2;--card:#1a1d24;--line:#2b303a;--acc:#5b8cff;--g:#3ddc84;--r:#ff6b6b}}
+*{box-sizing:border-box}body{margin:0;padding:14px;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Noto Sans Bengali",sans-serif;max-width:760px;margin-inline:auto}
+h1{font-size:19px;margin:0 0 4px}h3{font-size:15px;margin:18px 0 6px}.sub{color:var(--mut);font-size:13px;margin-bottom:12px}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:8px}label{font-size:12px;color:var(--mut);display:block}
+input,select{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);font:inherit}
+.full{grid-column:1/-1}button{padding:10px 14px;border:0;border-radius:8px;background:var(--acc);color:#fff;font:inherit;font-weight:600;margin:10px 6px 0 0}button:disabled{opacity:.5}
+#stopb{background:var(--mut)}.bar{height:6px;background:var(--card);border-radius:3px;margin-top:10px;overflow:hidden}#bar{height:100%;width:0;background:var(--acc);transition:width .3s}
+#prog{font-size:12px;color:var(--mut)}#log{white-space:pre-wrap;font:11px/1.4 ui-monospace,monospace;color:var(--mut);max-height:90px;overflow:auto;margin-top:6px}
+.card{background:var(--card);border-radius:10px;padding:12px;margin:12px 0;border-left:4px solid var(--mut)}.card.good{border-color:var(--g)}.card.bad{border-color:var(--r)}.card.mid{border-color:#d9a400}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.stat{background:var(--card);border-radius:10px;padding:10px}.stat .v{font-size:21px;font-weight:700}.stat .l{font-size:12px;color:var(--mut)}.stat .s{font-size:11px;color:var(--mut);margin-top:2px}
+.g{color:var(--g)}.r{color:var(--r)}table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:6px 5px;border-bottom:1px solid var(--line);text-align:right}th:first-child,td:first-child{text-align:left}.scroll{overflow-x:auto}.note{font-size:12px;color:var(--mut)}
+</style></head><body>
+<h1>ATB SMC Sequence ব্যাকটেস্ট</h1>
+<div class="sub">আপনার স্ক্যানারের অপরিবর্তিত ইঞ্জিন (SHA-256 যাচাই করা) পুরনো ১মি ক্যান্ডেলে মিনিটে মিনিটে চালানো হয়। প্রতিটি মুহূর্তে ইঞ্জিন শুধু ঠিক তখনকার ক্লোজড ক্যান্ডেলই দেখে।</div>
+<div class="form">
+<div><label>এক্সচেঞ্জ</label><select id="ex"><option>BINANCE</option><option>BYBIT</option></select></div>
+<div><label>কত দিন</label><input id="days" type="number" value="14" min="3" max="60"></div>
+<div><label>কয়টি কয়েন (লিকুইডিটি অনুযায়ী)</label><input id="nsym" type="number" value="20" min="3" max="60"></div>
+<div><label>এন্ট্রি ধরার নিয়ম</label><select id="mode"><option value="next-open">পরের ক্যান্ডেলের ওপেন (বাস্তবসম্মত)</option><option value="signal">ইঞ্জিনের নিজের এন্ট্রি দাম (আশাবাদী)</option></select></div>
+<div><label>ফি প্রতি পাশে (%)</label><input id="fee" type="number" value="0.05" step="0.01"></div>
+<div><label>স্লিপেজ প্রতি পাশে (%)</label><input id="slip" type="number" value="0.03" step="0.01"></div>
+<div><label>সর্বোচ্চ হোল্ড (ঘণ্টা)</label><input id="hold" type="number" value="24" min="1"></div>
+<div class="full"><label>নিজের কয়েন (ঐচ্ছিক, কমা দিয়ে, যেমন SOLUSDT,DOGEUSDT)</label><input id="custom" placeholder="খালি রাখলে অটো"></div>
+</div>
+<button id="go">ব্যাকটেস্ট শুরু</button><button id="stopb" disabled>থামান</button>
+<div class="bar"><div id="bar"></div></div><div id="prog"></div><div id="log"></div><div id="out"></div>
+<script>
+const CONFIG = {
+  exchanges: {
+    defaultMode: 'BOTH' // 'BOTH' | 'BINANCE' | 'BYBIT'
+  },
+
+  timeframes: {
+    daily: '1d',
+    sweep: '15m',
+    mss: '5m',
+    ob: '5m',
+    confirmation: '1m'
+  },
+
+  // How many candles to request per timeframe.
+  // Must be large enough to cover the waiting windows in `smc` below:
+  //   sweep : 36 x 15m wait + 48 lookback        -> 100
+  //   mss   : (36 x 15m + 24 x 5m) in 5m candles -> 160
+  //   conf  : 24 x 5m after MSS = 120 x 1m       -> 200
+  limits: {
+    daily: 5,
+    sweep: 100,
+    mss: 160,
+    confirmation: 200
+  },
+
+  network: {
+    timeoutMs: 8000,
+    retries: 2,          // retries on timeout / 429 / 5xx
+    retryBaseMs: 600,    // exponential backoff base
+    corsProxy: {
+      // Used ONLY when the direct request fails at network level (CORS / DNS /
+      // timeout) or the exchange answers 403 / 451 (geo / WAF block).
+      // Never used for 429 / 5xx (that would only make rate limits worse).
+      enabled: true,
+      url: 'https://api.allorigins.win/raw?url='
+    }
+  },
+
+  scanner: {
+    // ---- Altcoin universe -------------------------------------------------
+    altOnly: true,                 // skip majors / stables / wrapped / index perps
+    excludeBases: [
+      'BTC', 'ETH',                                            // majors
+      'USDC', 'FDUSD', 'TUSD', 'BUSD', 'USDP', 'DAI', 'USDE',  // stablecoins
+      'EUR', 'AEUR', 'EURI',
+      'WBTC', 'WBETH', 'STETH', 'WSTETH', 'CBBTC',             // wrapped / staked
+      'PAXG', 'XAUT',                                          // tokenised gold
+      'BTCDOM', 'DEFI'                                         // index perps
+    ],
+
+    // ---- Watchlist filters -------------------------------------------------
+    candidatePoolPerExchange: 45,  // liquid alts examined per exchange
+    maxWatchlistPerExchange: 15,   // alts that PASS the ATR gate and get full analysis
+    minQuoteVolume24h: 15_000_000, // 15M USDT
+    maxSpreadPct: 0.0015,          // 0.15%
+    max24hPumpPct: 45,             // skip extreme parabolic moves
+    minAtrPct: 0.0025,             // 0.25% (5m ATR / price)
+    maxAtrPct: 0.05,               // 5%
+
+    // ---- BTC context -------------------------------------------------------
+    btcConflictFilter: true,       // reject LONG when BTC dumps / SHORT when BTC pumps
+    btcConflictPct: 0.006,         // 0.6% BTC move ...
+    btcConflictLookbackCandles: 12,// ... over the last 12 x 5m candles (1h)
+
+    concurrency: 5,
+    autoScanIntervalMs: 60_000,
+    tickerCacheMs: 20_000
+  },
+
+  smc: {
+    sweepLookbackCandles: 48,      // 15m candles searched for a PDH/PDL sweep (12h)
+    minSweepPct: 0.0005,           // 0.05% minimum beyond PDH/PDL
+    maxSweepPct: 0.03,             // 3% maximum wick sweep
+    swingLookback: 4,
+    displacementBodyMult: 1.4,
+    displacementBodyRatio: 0.55,
+    maxWaitCandlesAfterSweep: 36,  // 15m candles
+    maxWaitCandlesAfterMss: 24,    // 5m candles
+    confirmWindowCandles: 3,       // 1m candles allowed between OB touch and confirmation
+    maxConfirmAgeCandles: 10,      // 1m candles: older confirmation = stale entry
+    maxEntryDriftR: 0.5,           // price already > 0.5R beyond entry = missed
+    slBufferAtrMult: 0.25,
+    minRiskReward: 1.8,
+    maxTargetR: 4,                 // cap TP at 4R so R:R stays realistic
+    maxRiskPct: 0.035              // reject if SL distance > 3.5%
+  },
+
+  storageKeys: {
+    logs: 'smc_engine_logs_v1',
+    mode: 'smc_engine_mode_v1',
+    sound: 'smc_engine_sound_v1',
+    satellite: 'smc_engine_satellite_v1',
+    auto: 'smc_engine_auto_v1',
+    notify: 'smc_engine_notify_v1',
+    alerted: 'smc_engine_alerted_v1'
+  }
+};
+
+// All functions here expect CLOSED candles only (oldest -> newest).
+// `liveCandle` (the still-forming 1m candle) is used ONLY to notice that SL/TP
+// has already been touched; it never creates a signal by itself.
+const SMCAnalysis = (() => {
+  function calcATR(candles, period = 14) {
+    if (!candles || candles.length < period + 1) return 0;
+    const trs = [];
+    for (let i = 1; i < candles.length; i++) {
+      const curr = candles[i];
+      const prev = candles[i - 1];
+      trs.push(
+        Math.max(
+          curr.high - curr.low,
+          Math.abs(curr.high - prev.close),
+          Math.abs(curr.low - prev.close)
+        )
+      );
+    }
+    const slice = trs.slice(-period);
+    return slice.reduce((a, b) => a + b, 0) / slice.length;
+  }
+
+  function calcAvgBody(candles, period = 20) {
+    if (!candles || candles.length === 0) return 0;
+    const slice = candles.slice(-period);
+    return slice.reduce((sum, c) => sum + Math.abs(c.close - c.open), 0) / slice.length;
+  }
+
+  function isDisplacement(candle, avgBody, cfg) {
+    const body = Math.abs(candle.close - candle.open);
+    const range = candle.high - candle.low;
+    if (range <= 0 || avgBody <= 0) return false;
+    return body >= avgBody * cfg.displacementBodyMult && body / range >= cfg.displacementBodyRatio;
+  }
+
+  // dailyCandles are closed candles, so the last one is "yesterday" (UTC).
+  function getPreviousDayLevels(dailyCandles) {
+    if (!dailyCandles || dailyCandles.length < 1) return null;
+    const prevDay = dailyCandles[dailyCandles.length - 1];
+    return { pdh: prevDay.high, pdl: prevDay.low, prevDayClose: prevDay.close };
+  }
+
+  function detectLiquiditySweep(sweepCandles, pdh, pdl, cfg) {
+    if (!sweepCandles || sweepCandles.length < 5) return null;
+    const lookback = sweepCandles.slice(-cfg.sweepLookbackCandles);
+
+    // Most recent valid sweep first.
+    for (let i = lookback.length - 1; i >= 0; i--) {
+      const c = lookback[i];
+      const later = lookback.slice(i + 1);
+
+      // LONG: sell-side sweep below PDL + close back above PDL.
+      if (c.low < pdl) {
+        const pct = (pdl - c.low) / pdl;
+        if (
+          pct >= cfg.minSweepPct &&
+          pct <= cfg.maxSweepPct &&
+          c.close > pdl &&
+          !later.some((x) => x.close < pdl) // reclaim failed later = sweep is void
+        ) {
+          return {
+            side: 'LONG',
+            sweepPrice: c.low,
+            levelSwept: pdl,
+            sweepOpenTime: c.openTime,
+            sweepTime: c.closeTime
+          };
+        }
+      }
+
+      // SHORT: buy-side sweep above PDH + close back below PDH.
+      if (c.high > pdh) {
+        const pct = (c.high - pdh) / pdh;
+        if (
+          pct >= cfg.minSweepPct &&
+          pct <= cfg.maxSweepPct &&
+          c.close < pdh &&
+          !later.some((x) => x.close > pdh)
+        ) {
+          return {
+            side: 'SHORT',
+            sweepPrice: c.high,
+            levelSwept: pdh,
+            sweepOpenTime: c.openTime,
+            sweepTime: c.closeTime
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  function detectMSSAndOB(mssCandles, side, sweep, cfg) {
+    const none = { mss: null, ob: null };
+    if (!mssCandles || mssCandles.length < cfg.swingLookback * 2 + 2) return none;
+
+    // MSS must come from candles that START after the sweep candle has closed.
+    // (Previously findIndex() === -1 made the scan start from index 4, i.e. it
+    // could pick an MSS that happened BEFORE the sweep.)
+    const startIdx = mssCandles.findIndex((c) => c.openTime > sweep.sweepTime);
+    if (startIdx === -1) return none;
+
+    for (let i = Math.max(startIdx, cfg.swingLookback); i < mssCandles.length; i++) {
+      const c = mssCandles[i];
+      const windowSlice = mssCandles.slice(Math.max(0, i - cfg.swingLookback * 2), i);
+      if (windowSlice.length < cfg.swingLookback) continue;
+
+      // Average body from candles BEFORE i only (no look-ahead).
+      const avgBody = calcAvgBody(mssCandles.slice(Math.max(0, i - 20), i), 20);
+
+      if (side === 'LONG') {
+        const swingHigh = Math.max(...windowSlice.map((x) => x.high));
+        if (c.close > c.open && c.close > swingHigh && isDisplacement(c, avgBody, cfg)) {
+          for (let j = i - 1; j >= Math.max(0, i - 6); j--) {
+            const o = mssCandles[j];
+            if (o.close < o.open && o.closeTime >= sweep.sweepOpenTime) {
+              return {
+                mss: { side, breakLevel: swingHigh, breakClose: c.close, mssIndex: i, mssTime: c.closeTime },
+                ob: { side, low: o.low, high: Math.max(o.open, o.close), createdTime: o.closeTime }
+              };
+            }
+          }
+        }
+      } else {
+        const swingLow = Math.min(...windowSlice.map((x) => x.low));
+        if (c.close < c.open && c.close < swingLow && isDisplacement(c, avgBody, cfg)) {
+          for (let j = i - 1; j >= Math.max(0, i - 6); j--) {
+            const o = mssCandles[j];
+            if (o.close > o.open && o.closeTime >= sweep.sweepOpenTime) {
+              return {
+                mss: { side, breakLevel: swingLow, breakClose: c.close, mssIndex: i, mssTime: c.closeTime },
+                ob: { side, low: Math.min(o.open, o.close), high: o.high, createdTime: o.closeTime }
+              };
+            }
+          }
+        }
+      }
+    }
+    return none;
+  }
+
+  // Looks ONLY at 1m candles that opened after the MSS candle closed.
+  //  - invalidated : a 1m candle closed through the far side of the OB
+  //  - retested    : price has touched the OB zone
+  //  - confirmed   : bullish/bearish candle beating the touch candle within
+  //                  `confirmWindowCandles` of the touch
+  function checkRetestAndConfirmation(confCandles, ob, side, mssTime, cfg) {
+    const out = { retested: false, confirmed: false, invalidated: false, entryPrice: null, confirmIndex: -1, confirmTime: null };
+    if (!confCandles || !ob) return out;
+
+    const startIdx = confCandles.findIndex((c) => c.openTime > mssTime);
+    if (startIdx === -1) return out;
+
+    let lastTouch = -1;
+    for (let i = startIdx; i < confCandles.length; i++) {
+      const c = confCandles[i];
+
+      if (side === 'LONG' && c.close < ob.low) return { ...out, invalidated: true };
+      if (side === 'SHORT' && c.close > ob.high) return { ...out, invalidated: true };
+
+      // Confirmation is judged against the previous touch candle.
+      if (lastTouch >= 0 && i - lastTouch <= cfg.confirmWindowCandles) {
+        const t = confCandles[lastTouch];
+        if (side === 'LONG' && c.close > c.open && c.close > t.high) {
+          return { ...out, retested: true, confirmed: true, entryPrice: c.close, confirmIndex: i, confirmTime: c.closeTime };
+        }
+        if (side === 'SHORT' && c.close < c.open && c.close < t.low) {
+          return { ...out, retested: true, confirmed: true, entryPrice: c.close, confirmIndex: i, confirmTime: c.closeTime };
+        }
+      }
+
+      if (c.low <= ob.high && c.high >= ob.low) lastTouch = i;
+    }
+
+    return { ...out, retested: lastTouch >= 0 };
+  }
+
+  // Which came first after entry: SL or TP? Same candle -> SL (conservative).
+  function firstHit(afterCandles, side, sl, tp) {
+    for (const c of afterCandles) {
+      const slHit = side === 'LONG' ? c.low <= sl : c.high >= sl;
+      const tpHit = side === 'LONG' ? c.high >= tp : c.low <= tp;
+      if (slHit) return 'SL';
+      if (tpHit) return 'TP';
+    }
+    return null;
+  }
+
+  function evaluateSymbol({ ticker, dailyCandles, sweepCandles, mssCandles, confCandles, liveCandle = null, btcMove = null, cfg }) {
+    const levels = getPreviousDayLevels(dailyCandles);
+    const atr = calcATR(mssCandles, 14);
+    const currentPrice = ticker.lastPrice;
+
+    const baseResult = {
+      id: `${ticker.exchange}_${ticker.symbol}_PENDING`,
+      exchange: ticker.exchange,
+      exchangeLabel: ticker.exchangeLabel,
+      symbol: ticker.symbol,
+      volume24h: ticker.quoteVolume24h,
+      side: 'NEUTRAL',
+      state: 'WATCH',
+      entry: null,
+      sl: null,
+      tp: null,
+      rr: null,
+      pdh: levels ? levels.pdh : null,
+      pdl: levels ? levels.pdl : null,
+      reason: 'Watching for PDH/PDL liquidity sweep',
+      updatedAt: new Date().toISOString()
+    };
+
+    if (!levels || !currentPrice) {
+      return { ...baseResult, state: 'REJECT', reason: 'Insufficient candle or price data' };
+    }
+
+    const sweep = detectLiquiditySweep(sweepCandles, levels.pdh, levels.pdl, cfg.smc);
+    if (!sweep) {
+      return {
+        ...baseResult,
+        id: `${ticker.exchange}_${ticker.symbol}_${levels.pdh}_${levels.pdl}_WATCH`,
+        reason: `No valid PDH (${levels.pdh}) / PDL (${levels.pdl}) sweep yet`
+      };
+    }
+
+    const candlesSinceSweep = sweepCandles.filter((c) => c.closeTime >= sweep.sweepTime).length;
+    if (candlesSinceSweep > cfg.smc.maxWaitCandlesAfterSweep) {
+      return {
+        ...baseResult,
+        id: `${ticker.exchange}_${ticker.symbol}_${sweep.side}_${sweep.sweepTime}_EXPIRED`,
+        side: sweep.side,
+        state: 'EXPIRED',
+        reason: `${sweep.side} sweep expired after ${candlesSinceSweep} candles without setup`
+      };
+    }
+
+    const { mss, ob } = detectMSSAndOB(mssCandles, sweep.side, sweep, cfg.smc);
+    if (!mss || !ob) {
+      return {
+        ...baseResult,
+        id: `${ticker.exchange}_${ticker.symbol}_${sweep.side}_${sweep.sweepTime}_WAIT_MSS`,
+        side: sweep.side,
+        state: 'WAIT',
+        reason: `${sweep.side} sweep detected — waiting for MSS & valid OB`
+      };
+    }
+
+    const candlesSinceMss = mssCandles.filter((c) => c.closeTime >= mss.mssTime).length;
+    if (candlesSinceMss > cfg.smc.maxWaitCandlesAfterMss) {
+      return {
+        ...baseResult,
+        id: `${ticker.exchange}_${ticker.symbol}_${sweep.side}_${mss.mssTime}_EXPIRED`,
+        side: sweep.side,
+        state: 'EXPIRED',
+        reason: `Setup expired waiting for ${sweep.side} OB retest`
+      };
+    }
+
+    const signalId = `${ticker.exchange}_${ticker.symbol}_${sweep.side}_${mss.mssTime}`;
+    const ret = checkRetestAndConfirmation(confCandles, ob, sweep.side, mss.mssTime, cfg.smc);
+
+    if (ret.invalidated) {
+      return {
+        ...baseResult,
+        id: `${signalId}_INVALID_OB`,
+        side: sweep.side,
+        state: 'REJECT',
+        reason: `OB [${ob.low.toFixed(4)} - ${ob.high.toFixed(4)}] invalidated — price closed through the zone`
+      };
+    }
+
+    if (!ret.retested) {
+      return {
+        ...baseResult,
+        id: `${signalId}_WAIT_RETEST`,
+        side: sweep.side,
+        state: 'WAIT',
+        reason: `MSS & OB ready [${ob.low.toFixed(4)} - ${ob.high.toFixed(4)}] — waiting for OB retest`
+      };
+    }
+
+    if (!ret.confirmed) {
+      return {
+        ...baseResult,
+        id: `${signalId}_WAIT_CONF`,
+        side: sweep.side,
+        state: 'WAIT',
+        reason: 'OB retested — waiting for confirmation candle'
+      };
+    }
+
+    // ---- Build the trade plan -------------------------------------------
+    const buffer = atr > 0 ? atr * cfg.smc.slBufferAtrMult : currentPrice * 0.002;
+    const entry = ret.entryPrice;
+    const isLong = sweep.side === 'LONG';
+    const sl = isLong ? Math.min(ob.low, sweep.sweepPrice) - buffer : Math.max(ob.high, sweep.sweepPrice) + buffer;
+    const risk = isLong ? entry - sl : sl - entry;
+
+    if (!(risk > 0)) {
+      return { ...baseResult, id: `${signalId}_REJECT_LEVELS`, side: sweep.side, state: 'REJECT', reason: 'Rejected: invalid SL/entry geometry' };
+    }
+
+    const targetLevel = isLong ? levels.pdh : levels.pdl;
+    const levelUsable = isLong ? targetLevel > entry : targetLevel < entry;
+    let tp = levelUsable ? targetLevel : isLong ? entry + risk * cfg.smc.minRiskReward : entry - risk * cfg.smc.minRiskReward;
+
+    const maxTp = isLong ? entry + risk * cfg.smc.maxTargetR : entry - risk * cfg.smc.maxTargetR;
+    let tpCapped = false;
+    if (isLong ? tp > maxTp : tp < maxTp) {
+      tp = maxTp;
+      tpCapped = true;
+    }
+
+    const reward = Math.abs(tp - entry);
+    const riskPct = risk / entry;
+    const rr = reward / risk;
+    const plan = { entry, sl, tp, rr: Number(rr.toFixed(2)) };
+
+    if (riskPct > cfg.smc.maxRiskPct) {
+      return {
+        ...baseResult, ...plan, id: `${signalId}_REJECT_SL`, side: sweep.side, state: 'REJECT',
+        reason: `Rejected: SL distance (${(riskPct * 100).toFixed(2)}%) exceeds max allowed`
+      };
+    }
+    if (rr < cfg.smc.minRiskReward) {
+      return {
+        ...baseResult, ...plan, id: `${signalId}_REJECT_RR`, side: sweep.side, state: 'REJECT',
+        reason: `Rejected: R:R (${rr.toFixed(2)}) below minimum (${cfg.smc.minRiskReward})`
+      };
+    }
+
+    // ---- Is the entry still actionable? ----------------------------------
+    const after = confCandles.slice(ret.confirmIndex + 1).concat(liveCandle ? [liveCandle] : []);
+    const hit = firstHit(after, sweep.side, sl, tp);
+    if (hit === 'SL') {
+      return {
+        ...baseResult, ...plan, id: `${signalId}_SL_HIT`, side: sweep.side, state: 'REJECT',
+        reason: 'Setup failed: SL was already touched after the entry candle'
+      };
+    }
+    if (hit === 'TP') {
+      return {
+        ...baseResult, ...plan, id: `${signalId}_TP_DONE`, side: sweep.side, state: 'EXPIRED',
+        reason: 'Setup played out: TP was already reached'
+      };
+    }
+
+    const ageCandles = confCandles.length - 1 - ret.confirmIndex;
+    if (ageCandles > cfg.smc.maxConfirmAgeCandles) {
+      return {
+        ...baseResult, ...plan, id: `${signalId}_STALE`, side: sweep.side, state: 'EXPIRED',
+        reason: `Entry is stale: confirmation was ${ageCandles + 1}m ago`
+      };
+    }
+
+    const driftR = (isLong ? currentPrice - entry : entry - currentPrice) / risk;
+    if (driftR > cfg.smc.maxEntryDriftR) {
+      return {
+        ...baseResult, ...plan, id: `${signalId}_MISSED`, side: sweep.side, state: 'EXPIRED',
+        reason: `Missed: price already ${driftR.toFixed(2)}R beyond entry`
+      };
+    }
+
+    // ---- BTC context (alts follow BTC) -----------------------------------
+    if (cfg.scanner.btcConflictFilter && btcMove !== null && btcMove !== undefined) {
+      const thr = cfg.scanner.btcConflictPct;
+      if ((isLong && btcMove <= -thr) || (!isLong && btcMove >= thr)) {
+        return {
+          ...baseResult, ...plan, id: `${signalId}_BTC_CONFLICT`, side: sweep.side, state: 'REJECT',
+          reason: `BTC conflict: BTC ${(btcMove * 100).toFixed(2)}% over last hour against this ${sweep.side}`
+        };
+      }
+    }
+
+    return {
+      ...baseResult,
+      ...plan,
+      id: signalId,
+      side: sweep.side,
+      state: 'VALID SETUP',
+      reason:
+        `Sweep + MSS + OB retest confirmed ${ageCandles + 1}m ago on ${ticker.exchangeLabel}` +
+        (tpCapped ? ` (TP capped at ${cfg.smc.maxTargetR}R)` : ''),
+      updatedAt: new Date().toISOString()
+    };
+  }
+
+  return { calcATR, evaluateSymbol, detectLiquiditySweep, detectMSSAndOB, checkRetestAndConfirmation };
+})();
+
+</script>
+<script>
+// ATB SMC Sequence backtest core. Replays the UNMODIFIED ATB engine (SMCAnalysis.evaluateSymbol)
+// minute by minute over historical 1m candles. Only candles closed at time t are ever shown to the engine.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.ATBBacktest = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  const MIN = 60000;
+  const DEFAULTS = {
+    stepMin: 1,            // replay step (live scanner scans every 60s)
+    entryMode: 'next-open',// 'next-open' (realistic) | 'signal' (engine's own entry price)
+    feePct: 0.0005,        // taker fee per side (0.05%)
+    slipPct: 0.0003,       // slippage per side (0.03%)
+    maxHoldMin: 1440       // close at market after 24h if neither SL nor TP hit
+  };
+
+  function aggregate(c1, mins) {
+    const size = mins * MIN, out = [];
+    let cur = null, cnt = 0, bucket = null;
+    for (const c of c1) {
+      const b = Math.floor(c.openTime / size) * size;
+      if (b !== bucket) {
+        if (cur && cnt === mins) out.push(cur);
+        bucket = b; cnt = 0;
+        cur = { openTime: b, closeTime: b + size - 1, open: c.open, high: c.high, low: c.low, close: c.close, volume: 0 };
+      }
+      if (c.high > cur.high) cur.high = c.high;
+      if (c.low < cur.low) cur.low = c.low;
+      cur.close = c.close; cur.volume += c.volume; cnt++;
+    }
+    if (cur && cnt === mins) out.push(cur);
+    return out;
+  }
+
+  function advance(arr, p, t) { while (p + 1 < arr.length && arr[p + 1].closeTime <= t) p++; return p; }
+
+  function backtestSymbol({ symbol, c1, btc1, SMC, CFG, opts }) {
+    const o = Object.assign({}, DEFAULTS, opts || {});
+    const n = c1.length;
+    const m5 = aggregate(c1, 5), m15 = aggregate(c1, 15), d1 = aggregate(c1, 1440);
+    const btc5 = btc1 && symbol !== 'BTCUSDT' ? aggregate(btc1, 5) : null;
+    const pre = new Float64Array(n + 1);
+    for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + c1[i].close * c1[i].volume;
+
+    const diag = { steps: 0, gateFiltered: 0, validSignals: 0, skippedGeometry: 0, unresolved: 0 };
+    const trades = [], seen = new Set();
+    let p5 = -1, p15 = -1, pd = -1, pb = -1, busyUntil = -1;
+    const start = 1440;
+
+    for (let i = start; i < n - 1; i += o.stepMin) {
+      if (i <= busyUntil) continue;
+      const t = c1[i].closeTime;
+      p5 = advance(m5, p5, t); p15 = advance(m15, p15, t); pd = advance(d1, pd, t);
+      if (btc5) pb = advance(btc5, pb, t);
+      if (pd < 0 || p5 < 159 || p15 < 99) continue;
+      diag.steps++;
+
+      const price = c1[i].close;
+      const qv24 = pre[i + 1] - pre[i + 1 - 1440];
+      const chg24 = (price / c1[i - 1440].close - 1) * 100;
+      const mssWin = m5.slice(p5 - 159, p5 + 1);
+      const atrPct = SMC.calcATR(mssWin, 14) / price;
+      if (qv24 < CFG.scanner.minQuoteVolume24h || Math.abs(chg24) > CFG.scanner.max24hPumpPct ||
+          atrPct < CFG.scanner.minAtrPct || atrPct > CFG.scanner.maxAtrPct) { diag.gateFiltered++; continue; }
+
+      let btcMove = null;
+      if (btc5 && pb > CFG.scanner.btcConflictLookbackCandles) {
+        const ref = btc5[pb - CFG.scanner.btcConflictLookbackCandles].close;
+        if (ref > 0) btcMove = btc5[pb].close / ref - 1;
+      }
+
+      const r = SMC.evaluateSymbol({
+        ticker: { exchange: 'BACKTEST', exchangeLabel: 'Backtest', symbol, lastPrice: price, quoteVolume24h: qv24 },
+        dailyCandles: d1.slice(Math.max(0, pd - 3), pd + 1),
+        sweepCandles: m15.slice(p15 - 99, p15 + 1),
+        mssCandles: mssWin,
+        confCandles: c1.slice(i - 199, i + 1),
+        liveCandle: null, btcMove, cfg: CFG
+      });
+      if (r.state !== 'VALID SETUP' || seen.has(r.id)) continue;
+      seen.add(r.id); diag.validSignals++;
+
+      const isLong = r.side === 'LONG';
+      const fill = o.entryMode === 'signal' ? r.entry : c1[i + 1].open;
+      const sl = r.sl, tp = r.tp;
+      const ok = isLong ? (sl < fill && fill < tp) : (tp < fill && fill < sl);
+      if (!ok) { diag.skippedGeometry++; continue; }
+      const risk = Math.abs(fill - sl), reward = Math.abs(tp - fill);
+
+      let exitIdx = -1, outcome = null, exitPx = null;
+      const last = Math.min(n - 1, i + o.maxHoldMin);
+      for (let j = i + 1; j <= last; j++) {
+        const c = c1[j];
+        const slHit = isLong ? c.low <= sl : c.high >= sl;
+        const tpHit = isLong ? c.high >= tp : c.low <= tp;
+        if (slHit) { outcome = 'SL'; exitIdx = j; exitPx = sl; break; }
+        if (tpHit) { outcome = 'TP'; exitIdx = j; exitPx = tp; break; }
+      }
+      if (!outcome) {
+        if (i + o.maxHoldMin <= n - 1) { outcome = 'TIMEOUT'; exitIdx = last; exitPx = c1[last].close; }
+        else { diag.unresolved++; break; }
+      }
+      const gross = (isLong ? exitPx - fill : fill - exitPx) / risk;
+      const costR = 2 * (o.feePct + o.slipPct) * fill / risk;
+      trades.push({
+        symbol, side: r.side, signalTime: t, entryTime: c1[i + 1].openTime, exitTime: c1[exitIdx].closeTime,
+        entry: fill, sl, tp, planRR: reward / risk, riskPct: risk / fill, outcome,
+        grossR: gross, costR, netR: gross - costR, holdMin: exitIdx - i
+      });
+      busyUntil = exitIdx;
+    }
+    return { trades, diag };
+  }
+
+  // ---------- statistics ----------
+  function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  const mean = (a) => a.length ? a.reduce((s, x) => s + x, 0) / a.length : 0;
+  function wilson(k, n) { if (!n) return [0, 0]; const z = 1.96, p = k / n, d = 1 + z * z / n; const c = p + z * z / (2 * n); const m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return [(c - m) / d, (c + m) / d]; }
+  function bootMean(a, boots = 3000, seed = 7) {
+    if (a.length < 2) return [0, 0];
+    const rnd = mulberry32(seed), ms = [];
+    for (let b = 0; b < boots; b++) { let s = 0; for (let k = 0; k < a.length; k++) s += a[Math.floor(rnd() * a.length)]; ms.push(s / a.length); }
+    ms.sort((x, y) => x - y);
+    return [ms[Math.floor(boots * 0.025)], ms[Math.floor(boots * 0.975)]];
+  }
+  function block(trades) {
+    const n = trades.length;
+    if (!n) return { n: 0 };
+    const net = trades.map((t) => t.netR), gross = trades.map((t) => t.grossR);
+    const wins = net.filter((x) => x > 0), losses = net.filter((x) => x <= 0);
+    const sorted = trades.slice().sort((a, b) => a.signalTime - b.signalTime);
+    let cum = 0, peak = 0, dd = 0, streak = 0, maxStreak = 0;
+    for (const t of sorted) {
+      cum += t.netR; peak = Math.max(peak, cum); dd = Math.max(dd, peak - cum);
+      if (t.netR <= 0) { streak++; maxStreak = Math.max(maxStreak, streak); } else streak = 0;
+    }
+    const avgRR = mean(trades.map((t) => t.planRR)), avgCost = mean(trades.map((t) => t.costR));
+    return {
+      n, tp: trades.filter((t) => t.outcome === 'TP').length, sl: trades.filter((t) => t.outcome === 'SL').length,
+      timeout: trades.filter((t) => t.outcome === 'TIMEOUT').length,
+      winRate: wins.length / n, winCI: wilson(wins.length, n),
+      avgGrossR: mean(gross), avgNetR: mean(net), netCI: bootMean(net),
+      totalNetR: net.reduce((s, x) => s + x, 0),
+      profitFactor: losses.length ? wins.reduce((s, x) => s + x, 0) / -losses.reduce((s, x) => s + x, 0) : Infinity,
+      maxDrawdownR: dd, maxLossStreak: maxStreak, avgPlanRR: avgRR, avgCostR: avgCost,
+      breakEvenWinRate: (1 + avgCost) / (1 + avgRR), avgHoldMin: mean(trades.map((t) => t.holdMin))
+    };
+  }
+  function summarize(trades) {
+    const sorted = trades.slice().sort((a, b) => a.signalTime - b.signalTime);
+    const mid = Math.floor(sorted.length / 2);
+    const syms = {}; for (const t of trades) (syms[t.symbol] = syms[t.symbol] || []).push(t);
+    const hours = {}; for (const t of trades) { const h = new Date(t.signalTime).getUTCHours(); const k = h < 8 ? 'Asia 00-08 UTC' : h < 16 ? 'Europe 08-16 UTC' : 'US 16-24 UTC'; (hours[k] = hours[k] || []).push(t); }
+    return {
+      overall: block(trades),
+      long: block(trades.filter((t) => t.side === 'LONG')), short: block(trades.filter((t) => t.side === 'SHORT')),
+      firstHalf: block(sorted.slice(0, mid)), secondHalf: block(sorted.slice(mid)),
+      bySymbol: Object.entries(syms).map(([s, a]) => ({ symbol: s, ...block(a) })).sort((a, b) => b.n - a.n),
+      bySession: Object.entries(hours).map(([s, a]) => ({ session: s, ...block(a) }))
+    };
+  }
+  function verdict(s) {
+    const o = s.overall;
+    if (!o.n || o.n < 30) return { code: 'LOW_SAMPLE', text: 'ট্রেড সংখ্যা ৩০-এর কম, তাই কোনো সিদ্ধান্ত নেওয়া যায় না। বেশি দিন বা বেশি কয়েন নিয়ে আবার চালান।' };
+    if (o.netCI[0] > 0) return { code: 'POSITIVE', text: 'এই সময়ের ডেটায় ফি-স্লিপেজ বাদেও ইতিবাচক এবং পরিসংখ্যানগতভাবে শূন্যের ওপরে। তবুও অন্য সময়ে (ট্রেন্ডিং/সাইডওয়েজ) আবার যাচাই করুন।' };
+    if (o.netCI[1] < 0) return { code: 'NEGATIVE', text: 'এই সময়ের ডেটায় ফি-স্লিপেজ বাদে স্পষ্টভাবে লসে। এই সেটিংসে রিয়েল টাকায় ব্যবহার করা ঠিক হবে না।' };
+    return { code: 'INCONCLUSIVE', text: 'গড় ফলাফল শূন্যের কাছাকাছি এবং অনিশ্চয়তার পরিসর দুই দিকেই যায়। প্রমাণ হয়নি যে এজ আছে।' };
+  }
+
+  // ---------- data fetching (browser + node, global fetch) ----------
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  async function getJson(url, tries = 4) {
+    for (let a = 0; a < tries; a++) {
+      const res = await fetch(url);
+      if (res.ok) return res.json();
+      if (res.status === 418) throw new Error('IP temporarily banned by exchange (418). Wait and retry later.');
+      if (res.status === 451 || res.status === 403) throw new Error(`Exchange blocked this region (HTTP ${res.status}). Try the other exchange or a VPN.`);
+      if (res.status === 429 || res.status >= 500) { await sleep(1500 * (a + 1)); continue; }
+      throw new Error(`HTTP ${res.status}`);
+    }
+    throw new Error('Too many retries');
+  }
+  const baseAsset = (s) => s.replace(/USDT$/, '').replace(/^(1000000|10000|1000|1M)/, '');
+
+  async function fetchUniverse(exchange, n, CFG) {
+    let list;
+    if (exchange === 'BINANCE') {
+      const d = await getJson('https://fapi.binance.com/fapi/v1/ticker/24hr');
+      list = d.map((t) => ({ symbol: t.symbol, vol: +t.quoteVolume, chg: +t.priceChangePercent }));
+    } else {
+      const d = await getJson('https://api.bybit.com/v5/market/tickers?category=linear');
+      list = d.result.list.map((t) => ({ symbol: t.symbol, vol: +t.turnover24h, chg: +t.price24hPcnt * 100 }));
+    }
+    return list.filter((t) => /^[A-Z0-9]+USDT$/.test(t.symbol) && t.vol >= CFG.scanner.minQuoteVolume24h &&
+      Math.abs(t.chg) <= CFG.scanner.max24hPumpPct && !CFG.scanner.excludeBases.includes(baseAsset(t.symbol)))
+      .sort((a, b) => b.vol - a.vol).slice(0, n).map((t) => t.symbol);
+  }
+
+  async function fetch1m(exchange, symbol, startMs, endMs, throttleMs = 300) {
+    const out = [];
+    if (exchange === 'BINANCE') {
+      let cur = startMs;
+      while (cur < endMs) {
+        const rows = await getJson(`https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=1m&startTime=${cur}&endTime=${endMs}&limit=1500`);
+        if (!rows.length) break;
+        for (const r of rows) out.push({ openTime: +r[0], open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5], closeTime: +r[6] });
+        cur = +rows[rows.length - 1][0] + MIN;
+        if (rows.length < 1500) break;
+        await sleep(throttleMs);
+      }
+    } else {
+      let end = endMs;
+      while (end > startMs) {
+        const d = await getJson(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${symbol}&interval=1&end=${end}&limit=1000`);
+        const list = d.result && d.result.list ? d.result.list : [];
+        if (!list.length) break;
+        for (const r of list) out.push({ openTime: +r[0], open: +r[1], high: +r[2], low: +r[3], close: +r[4], volume: +r[5], closeTime: +r[0] + MIN - 1 });
+        end = +list[list.length - 1][0] - 1;
+        await sleep(throttleMs);
+      }
+      out.sort((a, b) => a.openTime - b.openTime);
+    }
+    const seenT = new Set();
+    return out.filter((c) => c.openTime >= startMs && !seenT.has(c.openTime) && seenT.add(c.openTime));
+  }
+
+  function toCSV(trades) {
+    const cols = ['symbol', 'side', 'signalTime', 'entryTime', 'exitTime', 'entry', 'sl', 'tp', 'planRR', 'riskPct', 'outcome', 'grossR', 'costR', 'netR', 'holdMin'];
+    const iso = (k) => k.endsWith('Time');
+    return [cols.join(',')].concat(trades.map((t) => cols.map((k) => iso(k) ? new Date(t[k]).toISOString() : (typeof t[k] === 'number' ? +t[k].toPrecision(8) : t[k])).join(','))).join('\n');
+  }
+
+  return { DEFAULTS, aggregate, backtestSymbol, summarize, verdict, fetch1m, fetchUniverse, toCSV };
+});
+
+</script>
+<script>
+(function(){
+const $=(id)=>document.getElementById(id);
+const fmt=(x,d=2)=>Number.isFinite(x)?x.toFixed(d):'∞';
+const pct=(x)=>(x*100).toFixed(1)+'%';
+let LAST=null, stop=false;
+function log(m){const l=$('log');l.textContent=m+'\n'+l.textContent.slice(0,3000);}
+const yieldUI=()=>new Promise(r=>setTimeout(r,0));
+
+async function run(){
+  stop=false; $('go').disabled=true; $('stopb').disabled=false; $('out').innerHTML='';
+  const ex=$('ex').value, days=+$('days').value, nsym=+$('nsym').value, mode=$('mode').value;
+  const opts={entryMode:mode,feePct:+$('fee').value/100,slipPct:+$('slip').value/100,maxHoldMin:+$('hold').value*60};
+  const end=Date.now(), start=end-(days+2)*86400000;
+  let all=[], diag={validSignals:0,unresolved:0,skippedGeometry:0}, tested=[];
+  try{
+    log('কয়েন লিস্ট আনছি...'); let syms=await ATBBacktest.fetchUniverse(ex,nsym,CONFIG);
+    const custom=$('custom').value.trim(); if(custom) syms=custom.toUpperCase().split(/[\s,]+/).filter(Boolean);
+    log('কয়েন: '+syms.join(', '));
+    log('BTC ডেটা আনছি (ফিল্টারের জন্য)...'); const btc=await ATBBacktest.fetch1m(ex,'BTCUSDT',start,end);
+    for(let k=0;k<syms.length;k++){
+      if(stop)break;
+      $('prog').textContent=`${k+1}/${syms.length}  ${syms[k]}`; $('bar').style.width=((k)/syms.length*100)+'%';
+      let c1; try{ c1=await ATBBacktest.fetch1m(ex,syms[k],start,end); }catch(e){ log(syms[k]+' বাদ: '+e.message); if(/blocked|banned/.test(e.message)) throw e; continue; }
+      await yieldUI();
+      const r=ATBBacktest.backtestSymbol({symbol:syms[k],c1,btc1:btc,SMC:SMCAnalysis,CFG:CONFIG,opts});
+      all=all.concat(r.trades); tested.push(syms[k]);
+      for(const key of Object.keys(diag)) diag[key]+=r.diag[key]||0;
+      log(`${syms[k]}: ${r.trades.length} ট্রেড (মোট ${all.length})`);
+    }
+    $('bar').style.width='100%';
+    LAST={config:{exchange:ex,days,symbols:tested,opts,from:new Date(start).toISOString(),to:new Date(end).toISOString()},diag,trades:all,summary:ATBBacktest.summarize(all)};
+    render(LAST);
+  }catch(e){ log('ত্রুটি: '+e.message); $('out').innerHTML='<div class="card bad">'+e.message+'</div>'; }
+  $('go').disabled=false; $('stopb').disabled=true; $('prog').textContent='শেষ';
+}
+
+function card(label,val,sub,cls){return `<div class="stat ${cls||''}"><div class="v">${val}</div><div class="l">${label}</div>${sub?`<div class="s">${sub}</div>`:''}</div>`}
+function row(name,b){ if(!b||!b.n) return `<tr><td>${name}</td><td colspan=5>—</td></tr>`;
+  return `<tr><td>${name}</td><td>${b.n}</td><td>${pct(b.winRate)}</td><td class="${b.avgNetR>0?'g':'r'}">${fmt(b.avgNetR)}</td><td>${fmt(b.profitFactor)}</td><td>${fmt(b.totalNetR,1)}</td></tr>`;}
+function render(R){
+  const s=R.summary, o=s.overall, v=ATBBacktest.verdict(s);
+  if(!o.n){ $('out').innerHTML='<div class="card">কোনো ট্রেড সেটআপ পাওয়া যায়নি। দিন/কয়েন বাড়িয়ে আবার চালান।</div>'; return; }
+  const cls={POSITIVE:'good',NEGATIVE:'bad',INCONCLUSIVE:'mid',LOW_SAMPLE:'mid'}[v.code];
+  let h=`<div class="card ${cls}"><b>সারসংক্ষেপ</b><br>${v.text}</div>`;
+  h+='<div class="grid">'+
+    card('মোট ট্রেড',o.n,`TP ${o.tp} · SL ${o.sl} · সময়শেষ ${o.timeout}`)+
+    card('উইন রেট',pct(o.winRate),`৯৫% পরিসর ${pct(o.winCI[0])}–${pct(o.winCI[1])}`)+
+    card('ব্রেক-ইভেন উইন রেট',pct(o.breakEvenWinRate),`গড় R:R ${fmt(o.avgPlanRR)}`)+
+    card('গড় R (ফি আগে)',fmt(o.avgGrossR),'প্রতি ট্রেডে',o.avgGrossR>0?'g':'r')+
+    card('গড় R (ফি-স্লিপেজ পরে)',fmt(o.avgNetR),`৯৫% পরিসর ${fmt(o.netCI[0])} থেকে ${fmt(o.netCI[1])}`,o.avgNetR>0?'g':'r')+
+    card('প্রফিট ফ্যাক্টর',fmt(o.profitFactor),'ফি পরে')+
+    card('মোট নেট R',fmt(o.totalNetR,1),`ম্যাক্স ড্রডাউন ${fmt(o.maxDrawdownR,1)}R`)+
+    card('টানা সর্বোচ্চ লস',o.maxLossStreak,`গড় হোল্ড ${fmt(o.avgHoldMin/60,1)} ঘণ্টা`)+'</div>';
+  h+='<h3>ভাগ করে দেখুন (টেকসই কি না যাচাই)</h3><table><tr><th></th><th>ট্রেড</th><th>উইন</th><th>গড় R</th><th>PF</th><th>মোট R</th></tr>'+
+    row('LONG',s.long)+row('SHORT',s.short)+row('প্রথম অর্ধেক সময়',s.firstHalf)+row('দ্বিতীয় অর্ধেক সময়',s.secondHalf)+
+    s.bySession.map(x=>row(x.session,x)).join('')+'</table>';
+  h+='<h3>কয়েন অনুযায়ী</h3><div class="scroll"><table><tr><th>কয়েন</th><th>ট্রেড</th><th>উইন</th><th>গড় R</th><th>PF</th><th>মোট R</th></tr>'+s.bySymbol.map(x=>row(x.symbol,x)).join('')+'</table></div>';
+  h+=`<p class="note">ডায়াগনস্টিক: ভ্যালিড সিগন্যাল ${R.diag.validSignals}, জিওমেট্রি বাদ ${R.diag.skippedGeometry}, ডেটা শেষে অমীমাংসিত ${R.diag.unresolved}। টেস্ট হওয়া কয়েন ${R.config.symbols.length}টি।</p>`;
+  h+='<button id="dlcsv">ট্রেড CSV ডাউনলোড</button> <button id="dljson">পুরো রেজাল্ট JSON</button>';
+  h+=`<p class="note"><b>সীমাবদ্ধতা:</b> (১) কয়েনের তালিকা আজকের লিকুইড কয়েন, ফলে survivorship bias থাকে। (২) স্প্রেড ডেটা নেই, তাই স্লিপেজ ধরে নেওয়া। (৩) শুধু ${R.config.days} দিনের মার্কেট রেজিম। (৪) একই মুহূর্তে কয়েনগুলোর ট্রেড একসাথে খোলা থাকতে পারে, ড্রডাউন তাই বাস্তবে বেশি হতে পারে। (৫) একই ক্যান্ডেলে SL ও TP দুটোই ছুঁলে SL ধরা হয়েছে।</p>`;
+  $('out').innerHTML=h;
+  const dl=(name,txt,type)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type}));a.download=name;a.click();};
+  $('dlcsv').onclick=()=>dl('atb-backtest-trades.csv',ATBBacktest.toCSV(R.trades),'text/csv');
+  $('dljson').onclick=()=>dl('atb-backtest-result.json',JSON.stringify(R,null,1),'application/json');
+}
+$('go').onclick=run; $('stopb').onclick=()=>{stop=true;};
+})();
+
+</script></body></html>
