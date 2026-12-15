@@ -139,7 +139,11 @@
       addLog(msg.replace('SMC Sequence ', ''));
       const B = window.CTBBridge;
       if (B && B.alert) B.alert(msg);                          // toast + sound + browser notification + alert history + dashboard
-      if (B && B.telegram && $a('tg') && $a('tg').checked) B.telegram(msg, v);   // only exists once the backend offers a notify action
+      if (B && B.telegram && $a('tg') && $a('tg').checked) {     // Supabase function "alerts" -> action atb_notify -> the user's verified Telegram chat
+        Promise.resolve(B.telegram(msg, v))
+          .then((r) => addLog(`Telegram ${r && r.skipped ? 'already sent' : 'sent'}: ${v.symbol} ${v.side}`))
+          .catch((err) => addLog(`Telegram failed: ${err && err.message ? err.message : err}`));
+      }
     });
     if (hasNew) writeJson(K.alerted, state.alerted);
   }
@@ -199,6 +203,10 @@
     } catch (err) { addLog(`Send to Trade Panel failed: ${err.message}`); }
     finally { btn.disabled = false; }
   });
+  if ($a('tg')) {                                                // remember the Telegram checkbox
+    $a('tg').checked = readFlag('smc_engine_tg_v1', false);
+    $a('tg').addEventListener('change', () => writeFlag('smc_engine_tg_v1', $a('tg').checked));
+  }
   el.scanBtn.addEventListener('click', executeScan);
   el.autoBtn.addEventListener('click', toggleAutoScan);
   el.satBtn.addEventListener('click', toggleSatellite);

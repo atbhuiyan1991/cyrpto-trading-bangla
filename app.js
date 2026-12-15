@@ -1994,7 +1994,7 @@ function init(){
   $('setting-refresh').value=String(settings.refresh); $('setting-language').value=settings.language;
   $('setting-ltf').checked=!!settings.ltfConfirm; $('setting-live-confirm').checked=!!settings.liveConfirm;   // reflect saved toggles at startup (previously only after a cloud load, so Save could silently switch them off)
   // Bridge for the SMC Sequence Scanner (atb/ctb-ui.js): shared rate-limit budget + Alert Center. It cannot place orders.
-  window.CTBBridge={ limited:(ex,cost,run)=>mdClient?mdClient.limited(ex,cost,run):run(), alert:msg=>pushAlertLog(String(msg).slice(0,300)), toast:m=>toast(String(m).slice(0,300)), loadTicket:atbLoadTicket };
+  window.CTBBridge={ limited:(ex,cost,run)=>mdClient?mdClient.limited(ex,cost,run):run(), alert:msg=>pushAlertLog(String(msg).slice(0,300)), toast:m=>toast(String(m).slice(0,300)), loadTicket:atbLoadTicket, telegram:(msg,v)=>alertsCall({action:'atb_notify',setup:{exchange:v.exchange,symbol:v.symbol,side:v.side,entry:v.entry,sl:v.sl,tp:v.tp,rr:v.rr}}) };
   initOverlay(); setupPosDock(); setupMarketTabs(); setupBackup(); setupEvents(); setupAuth(); setupTrade(); setupAccess(); setupBalanceWarn(); setupAlerts(); setupNav(); setupWorkspaces(); setupExchange(); setupCalcCopy(); setupPWA(); setupAutopilot(); setupBacktest(); setupTelegram(); setupTicket();
   if($('fib-scan')) $('fib-scan').addEventListener('click',runFibScan);
   renderWatchlist(); renderMiniCards(); renderJournal(); renderAlerts(); updateKillZones();
