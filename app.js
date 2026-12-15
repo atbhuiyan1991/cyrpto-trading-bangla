@@ -389,7 +389,7 @@ function sessionLabel(d){ const n=d||new Date(), m=((n.getUTCHours()+4)%24)*60+n
 function addAutoJournal(data,body){
   const fill=Number(data.fill)||Number(data.mark)||0, sl=Number(data.sl), qty=Number(data.qty);
   const risk=(fill>0&&sl>0&&qty>0)?Math.abs(qty*(fill-sl)):0;   // $ at risk if the stop is hit
-  const row={id:Date.now(),date:new Date().toISOString().slice(0,10),symbol:data.symbol,side:(data.side==='SELL'?'Short':'Long'),setup:(($('tr-setup')&&$('tr-setup').value.trim())||'Manual (Trade Panel)').slice(0,60),pnl:0,open:true,ex:EX,env:(body&&body.env)||'',ts:Number(data.ts)||Date.now(),risk:+risk.toFixed(4),sl:sl>0?sl:undefined,tp:(body&&Number(body.tp)>0)?Number(body.tp):undefined,lev:(body&&Number(body.leverage)>0)?Number(body.leverage):undefined,qty:qty>0?qty:undefined,session:sessionLabel(),note:($('tr-note')?$('tr-note').value.trim():'').slice(0,200)};
+  const row={id:Date.now(),date:new Date().toISOString().slice(0,10),symbol:data.symbol,side:(data.side==='SELL'?'Short':'Long'),setup:(($('tr-setup')&&$('tr-setup').value.trim())||(atbActive()?'SMC Sequence (ATB)':'Manual (Trade Panel)')).slice(0,60),pnl:0,open:true,ex:EX,env:(body&&body.env)||'',ts:Number(data.ts)||Date.now(),risk:+risk.toFixed(4),sl:sl>0?sl:undefined,tp:(body&&Number(body.tp)>0)?Number(body.tp):undefined,lev:(body&&Number(body.leverage)>0)?Number(body.leverage):undefined,qty:qty>0?qty:undefined,session:sessionLabel(),note:($('tr-note')?$('tr-note').value.trim():'').slice(0,200)};
   journal.push(row); return row;
 }
 function closeJournalTrade(t,pnl){ t.pnl=pnl; t.open=false; const r=rOf(pnl,t.risk); if(r!==undefined) t.rMultiple=+r.toFixed(3); }
@@ -690,6 +690,56 @@ function renderExposure(){
   const notional=p=>p.qty*(p.mark>0?p.mark:p.entry), L=ps.filter(p=>p.side==='long').reduce((s,p)=>s+notional(p),0), S=ps.filter(p=>p.side==='short').reduce((s,p)=>s+notional(p),0), tot=L+S;
   const bal=effectiveBalance(), mgn=ps.every(p=>p.lev>0)?ps.reduce((s,p)=>s+notional(p)/p.lev,0):null, f=n=>'$'+n.toLocaleString('en-US',{maximumFractionDigits:0});
   el.textContent=`Exposure ${f(tot)}${bal>0?' ('+(tot/bal).toFixed(2)+'× balance)':''} · Long ${f(L)} / Short ${f(S)}${mgn!==null?' · Est. margin '+f(mgn):' · margin unknown (leverage not reported for every position)'}`;
+}
+
+// ======================= SMC Sequence Scanner -> Trade Panel (fills the ticket only; the user still presses Place Order) =======================
+const ATB_MAX_SCAN_AGE_MS=15*60*1000, ATB_MAX_DRIFT_R=0.5;
+let atbLoaded=null;                                   // {symbol,side,sl,tp,exchange,at} while the ticket holds an ATB setup
+const atbActive=()=>!!atbLoaded&&atbLoaded.symbol===selectedSymbol&&atbLoaded.exchange===EX&&atbLoaded.side===$('calc-side').value&&atbLoaded.sl===String($('calc-sl').value)&&atbLoaded.tp===String($('calc-tp').value);
+function renderAtbBanner(){
+  let b=$('tr-atb-banner'); const tp=$('trade-panel'); if(!tp) return;
+  if(!atbActive()){ if(b) b.remove(); return; }
+  if(!b){ b=document.createElement('div'); b.id='tr-atb-banner'; b.className='notice'; tp.insertBefore(b,tp.children[1]||null); }
+  const live=trEnv()==='live';
+  b.className=live?'warning':'notice';
+  b.textContent=`SMC Sequence setup loaded: ${atbLoaded.exchange.toUpperCase()} ${atbLoaded.symbol} ${atbLoaded.side.toUpperCase()} · SL ${atbLoaded.sl} · TP ${atbLoaded.tp}. Nothing has been sent. Review size and risk, then press Place Order.${live?' LIVE = real money: a confirmation will be required.':''}`;
+}
+// A fresh single-symbol price straight from the exchange (shared limiter). The cached ticker can be ~30 s old when the WebSocket is down: never size/validate a real order on that.
+async function freshPrice(sym){
+  try{
+    const run=async()=>{ const ctrl=new AbortController(), tm=setTimeout(()=>ctrl.abort(),6000);
+      try{ const url=EX==='bybit'?`https://api.bybit.com/v5/market/tickers?category=linear&symbol=${encodeURIComponent(sym)}`:`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${encodeURIComponent(sym)}`;
+        const r=await fetch(url,{signal:ctrl.signal}); if(!r.ok){ const e=new Error('HTTP '+r.status); e.status=r.status; throw e; } const j=await r.json();
+        const p=EX==='bybit'?+(j&&j.result&&j.result.list&&j.result.list[0]&&j.result.list[0].lastPrice):+(j&&j.price); return p>0?p:0;
+      } finally { clearTimeout(tm); } };
+    return await (mdClient?mdClient.limited(EX,1,run):run());
+  }catch(e){ return 0; }
+}
+async function atbLoadTicket(s){
+  const fail=m=>({ok:false,message:m});
+  if(!s||typeof s!=='object') return fail('Invalid setup.');
+  const sym=String(s.symbol||'').toUpperCase(); if(!/^[A-Z0-9]{2,20}USDT$/.test(sym)) return fail('Unsupported symbol (USDT perpetuals only).');
+  const exKey=s.exchange==='BYBIT'?'bybit':s.exchange==='BINANCE'?'binance':''; if(!exKey) return fail('Unknown exchange.');
+  const side=s.side==='LONG'?'long':s.side==='SHORT'?'short':''; if(!side) return fail('Unknown side.');
+  const sl=+s.sl, tp=+s.tp, entry=+s.entry; if(!(sl>0&&tp>0&&entry>0)||entry===sl) return fail('The setup has no valid Entry / SL / TP.');
+  if(s.state!=='VALID SETUP') return fail('Only a VALID SETUP can be sent to the Trade Panel.');
+  const age=Date.now()-Date.parse(s.updatedAt||''); if(!Number.isFinite(age)||age>ATB_MAX_SCAN_AGE_MS) return fail(`This scan is ${Number.isFinite(age)?Math.round(age/60000)+' min':'of unknown age'} old (limit 15 min). Press Scan Now and use a fresh setup.`);
+  if(exKey!==EX){
+    if(!confirm(`This setup is on ${exKey==='bybit'?'Bybit':'Binance'} but CTB is set to ${EXCH[EX].name}.\nSwitch CTB to ${exKey==='bybit'?'Bybit':'Binance'}? (Market data, positions and the Trade Panel will switch; the environment resets to the safe default.)`)) return fail('Cancelled. Nothing was changed.');
+    switchExchange(exKey); const sel=$('ex-select'); if(sel) sel.value=EX;
+  }
+  selectSymbol(sym);
+  const P=await freshPrice(sym);
+  if(!(P>0)) return fail('Could not read a fresh live price for '+sym+' from the exchange. Nothing was loaded. Try again.');
+  if(side==='long'?!(sl<P&&P<tp):!(tp<P&&P<sl)) return fail(`Price ${fmtPrice(P)} is already beyond the setup's SL or TP. Setup is no longer valid.`);
+  const drift=Math.abs(P-entry)/Math.abs(entry-sl); if(drift>ATB_MAX_DRIFT_R) return fail(`Price has moved ${drift.toFixed(2)}R away from the setup entry (limit ${ATB_MAX_DRIFT_R}R). The setup is probably stale. Rescan.`);
+  const rrNow=Math.abs(tp-P)/Math.abs(P-sl);
+  $('calc-side').value=side; $('calc-entry').value=roundPx(P); $('calc-sl').value=String(sl); $('calc-tp').value=String(tp);   // SL/TP are the setup's own structural levels, not recomputed
+  tkLast=null;                                                                                                              // ticket treats this as a structure-based SL (never re-priced)
+  atbLoaded={symbol:sym,side,sl:String(sl),tp:String(tp),exchange:EX,at:Date.now()};
+  calcRisk(); showTradePreview(); tkRefresh(); renderAtbBanner();
+  if(access&&access.canTrade){ goPanel('trade-panel'); return {ok:true,message:`Loaded into the Trade Panel (${EXCH[EX].name} · ${trEnv().toUpperCase()}). R:R from current price ${rrNow.toFixed(2)}. Nothing was sent.`}; }
+  goPanel('calculator'); return {ok:true,message:'Loaded into the Calculator. The Trade Panel needs login and admin approval. Nothing was sent.'};
 }
 function setupWorkspaces(){
   const mk=(cls,list)=>list.map(w=>`<button type="button" class="${cls}" data-wsbtn="${w.id}" title="${safe(w.bn)}"><span class="ni">${w.ic}</span><span class="nt">${safe(w.bn)}</span></button>`).join('');
@@ -1751,7 +1801,7 @@ function tkGo(){
   }
   const p=tradeParams(); if(p.env==='live'){   // one explicit confirmation for every LIVE order sent from the ticket
     const rk=lastCalc&&lastCalc.risk?' · ঝুঁকি '+fmtMoney(lastCalc.risk):'';
-    if(!confirm('🔴 LIVE · '+EXCH[EX].name+'\n'+(p.side==='BUY'?'LONG':'SHORT')+' '+p.symbol+'\nSL '+p.sl+' | TP '+(p.tp||'নেই')+'\nLev '+p.leverage+'x | Risk '+p.riskPct+'%'+rk+'\n\nআসল টাকার অর্ডার পাঠাবেন?')) return;
+    if(!confirm('🔴 LIVE · '+EXCH[EX].name+(atbActive()?' · SMC Sequence setup':'')+'\n'+(p.side==='BUY'?'LONG':'SHORT')+' '+p.symbol+'\nSL '+p.sl+' | TP '+(p.tp||'নেই')+'\nLev '+p.leverage+'x | Risk '+p.riskPct+'%'+rk+'\n\nআসল টাকার অর্ডার পাঠাবেন?')) return;
     tkOk=true;
   }
   try{ b.click(); } finally{ tkOk=false; }
@@ -1796,6 +1846,7 @@ function fillTrEnv(){
   sel.value=keep?cur:list[0][0]; trEnvFor=EX;
 }
 function showTradePreview(){
+  try{ renderAtbBanner(); }catch(e){}
   const p=tradeParams(); if($('tr-sym')) $('tr-sym').textContent=p.symbol.replace('USDT','/USDT');
   if($('tr-preview')) $('tr-preview').textContent=`${EXCH[EX].name} · ${p.env==='live'?'🔴 ':''}${ENV_LBL[p.env]} · ${p.side==='BUY'?'Long':'Short'} ${p.symbol} · SL ${p.sl||'—'} · TP ${p.tp||'—'} · ${p.leverage}x · Risk ${p.riskPct}% · মার্কেট এন্ট্রি`;
 }
@@ -1898,9 +1949,9 @@ function setupTrade(){
   $('tr-place').addEventListener('click',async()=>{
     const p=tradeParams(), live=p.env==='live'; showTradePreview();
     if(!(p.sl>0)) return trMsg('Calculator-এ Stop Loss দিন।',true);
-    if(live&&settings.liveConfirm&&!tkOk&&!confirm(`🔴 LIVE · ${EXCH[EX].name} · ${p.side==='BUY'?'Long':'Short'} ${p.symbol}\nSL ${p.sl} | TP ${p.tp||'নেই'}\nLev ${p.leverage}x | Risk ${p.riskPct}%${confirmLimitsText(p)}\n\nঅর্ডার পাঠাবেন?`)) return;   // শুধু এক ট্যাপ (OK/Cancel), কিছু টাইপ করতে হয় না
+    if(live&&(settings.liveConfirm||atbActive())&&!tkOk&&!confirm(`🔴 LIVE · ${EXCH[EX].name}${atbActive()?' · SMC Sequence setup':''} · ${p.side==='BUY'?'Long':'Short'} ${p.symbol}\nSL ${p.sl} | TP ${p.tp||'নেই'}\nLev ${p.leverage}x | Risk ${p.riskPct}%${confirmLimitsText(p)}\n\nঅর্ডার পাঠাবেন?`)) return;   // শুধু এক ট্যাপ (OK/Cancel), কিছু টাইপ করতে হয় না
     trMsg('অর্ডার পাঠানো হচ্ছে…'); const btn=$('tr-place'); btn.disabled=true;
-    try{ const r=await tradeCall({action:'order',...p,clientId:(window.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2))}); trMsg(`সফল${live?' (LIVE)':''}: ${r.side} ${r.qty} ${r.symbol} @~${fmtPrice(r.fill||r.mark)}${r.warning?' ⚠️ '+r.warning:''}`,!!r.warning); refreshTrade(); }
+    try{ const r=await tradeCall({action:'order',...p,clientId:(window.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2))}); atbLoaded=null; renderAtbBanner(); trMsg(`সফল${live?' (LIVE)':''}: ${r.side} ${r.qty} ${r.symbol} @~${fmtPrice(r.fill||r.mark)}${r.warning?' ⚠️ '+r.warning:''}`,!!r.warning); refreshTrade(); }
     catch(e){ trMsg(e.message,true); }
     finally{ setTimeout(()=>{ btn.disabled=false; },2500); }
   });
@@ -1942,6 +1993,8 @@ function init(){
   $('setting-balance').value=settings.balance;
   $('setting-refresh').value=String(settings.refresh); $('setting-language').value=settings.language;
   $('setting-ltf').checked=!!settings.ltfConfirm; $('setting-live-confirm').checked=!!settings.liveConfirm;   // reflect saved toggles at startup (previously only after a cloud load, so Save could silently switch them off)
+  // Bridge for the SMC Sequence Scanner (atb/ctb-ui.js): shared rate-limit budget + Alert Center. It cannot place orders.
+  window.CTBBridge={ limited:(ex,cost,run)=>mdClient?mdClient.limited(ex,cost,run):run(), alert:msg=>pushAlertLog(String(msg).slice(0,300)), toast:m=>toast(String(m).slice(0,300)), loadTicket:atbLoadTicket };
   initOverlay(); setupPosDock(); setupMarketTabs(); setupBackup(); setupEvents(); setupAuth(); setupTrade(); setupAccess(); setupBalanceWarn(); setupAlerts(); setupNav(); setupWorkspaces(); setupExchange(); setupCalcCopy(); setupPWA(); setupAutopilot(); setupBacktest(); setupTelegram(); setupTicket();
   if($('fib-scan')) $('fib-scan').addEventListener('click',runFibScan);
   renderWatchlist(); renderMiniCards(); renderJournal(); renderAlerts(); updateKillZones();

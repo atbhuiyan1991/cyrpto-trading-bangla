@@ -140,6 +140,7 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 @keyframes novaSplashExit{to{opacity:0;visibility:hidden;pointer-events:none}}
 @media (prefers-reduced-motion: reduce){#nova-splash,#nova-splash *{animation-duration:.01ms !important;animation-delay:0ms !important}}
 </style>
+<link rel="stylesheet" href="atb/atb.css">
 </head>
 <body>
 <div id="nova-splash">
@@ -168,6 +169,7 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 <button class="nav active" data-target="dashboard" data-ws="dashboard"><span>▦ Dashboard</span></button>
 <button class="nav" data-target="live-market" data-ws="market"><span>↗ Market Explorer</span></button>
 <button class="nav" data-target="autopilot" data-ws="signals"><span>🤖 Autopilot Scanner</span> <span class="badge">New</span></button>
+<button class="nav" data-target="atb-scanner" data-ws="signals"><span>🛰 SMC Sequence Scanner</span> <span class="badge">Alts</span></button>
 <button class="nav" data-target="chart-section" data-ws="analysis"><span>▥ Chart Section</span></button>
 <button class="nav" data-target="ema-panel-section" data-ws="analysis"><span>📈 EMA Trend Panel</span></button>
 <button class="nav" data-target="mtf-confluence" data-ws="analysis"><span>🌐 Multi-TF Confluence</span></button>
@@ -445,6 +447,34 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 <div id="ai-output" style="margin-top:14px"><div class="warning">বাটনে ক্লিক করে বিশ্লেষণ চালান।</div></div>
 </section>
 
+<section id="atb-scanner" data-ws="signals" class="panel">
+<div class="section-head"><h2>SMC Sequence Scanner (altcoins)</h2><span class="badge">Rule-based · Sweep → MSS → OB</span></div>
+<div class="atb-note">Previous-day high/low liquidity sweep (15m) → market-structure shift (5m) → Order Block retest + confirmation (1m). Closed candles only, altcoins only. Setups are alerted through the Alert Center. Scanning starts only when you press Scan Now or turn Auto on.</div>
+<div class="controls">
+<select id="atb-exchangeMode" title="Exchange Mode"><option value="BOTH">Both (Binance + Bybit)</option><option value="BINANCE">Binance Only</option><option value="BYBIT">Bybit Only</option></select>
+<select id="atb-stateFilter" title="Signal State Filter"><option value="ALL">All States</option><option value="VALID SETUP">VALID SETUP</option><option value="WAIT">WAIT</option><option value="WATCH">WATCH</option><option value="REJECT">REJECT</option><option value="EXPIRED">EXPIRED</option></select>
+<button id="atb-scanBtn" class="btn-primary">Scan Now</button>
+<button id="atb-autoBtn" class="btn-secondary">Auto: OFF</button>
+<button id="atb-satBtn" class="btn-secondary">Satellite: OFF</button>
+<label class="atb-tg" title="Needs a backend notify action (not available yet)"><input type="checkbox" id="atb-tg" disabled> Send to Telegram (backend needed)</label>
+</div>
+<div class="workspace-grid">
+<aside class="left-column">
+<section class="panel satellite-panel standby" id="atb-satellitePanel">
+<div class="panel-head"><div class="sat-title-wrap"><span class="sat-beacon paused" id="atb-satBeacon"></span><h2>Feed status</h2></div><span id="atb-satStatus" class="sat-badge standby">STANDBY</span></div>
+<div class="sat-grid"><div class="sat-radar-box"><div class="sat-ring ring-1"></div><div class="sat-ring ring-2"></div><div class="sat-sweep"></div><div class="sat-core">SMC</div></div>
+<div class="sat-telemetry"><div class="sat-row"><span>Active Feed:</span><strong id="atb-satTarget">Offline</strong></div><div class="sat-row"><span>Next Cycle In:</span><strong id="atb-satCountdown">AUTO OFF</strong></div><div class="sat-row"><span>Top Liquid Movers:</span><strong id="atb-satMovers">Turn Satellite on</strong></div></div></div>
+</section>
+<section class="stats-grid"><div class="stat-card"><span>Scanned Coins</span><strong id="atb-statScanned">0</strong></div><div class="stat-card"><span>Watchlist</span><strong id="atb-statWatchlist">0</strong></div><div class="stat-card valid"><span>Valid Setups</span><strong id="atb-statValid">0</strong></div><div class="stat-card"><span>Last Scan</span><strong id="atb-statTime">—</strong></div></section>
+</aside>
+<section class="right-column">
+<section class="panel signals-side-panel"><div class="panel-head"><h2>Detected Setups &amp; Watchlist States</h2><span id="atb-statusText" class="status-text">Ready</span></div><div id="atb-signalsList" class="signals-grid"></div></section>
+<section class="panel"><div class="panel-head"><h2>Scanner Event Log</h2><button id="atb-clearLogBtn" class="btn-ghost">Clear Log</button></div><ul id="atb-logList" class="log-list"></ul></section>
+</section>
+</div>
+</section>
+
+
 <section id="backtest" data-ws="lab" class="panel">
 <div class="section-head"><h2>📊 Backtest Engine</h2><span class="badge">Signal Engine v1</span></div>
 <div class="form-grid">
@@ -571,5 +601,13 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 <script src="strategies.js" defer></script>
 <script src="backtest.js" defer></script>
 <script src="app.js" defer></script>
+<script src="atb/config.js" defer></script>
+<script src="atb/ctb-http.js" defer></script>
+<script src="atb/binance.js" defer></script>
+<script src="atb/bybit.js" defer></script>
+<script src="atb/marketAdapter.js" defer></script>
+<script src="atb/analysis.js" defer></script>
+<script src="atb/scanner.js" defer></script>
+<script src="atb/ctb-ui.js" defer></script>
 </body>
 </html>
