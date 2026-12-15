@@ -6,21 +6,21 @@
 //  - Version skew: only analysis.js/worker were network-first while app.js/backtest.js/index.html were
 //    stale-while-revalidate, so a new analysis.js could run with an old app.js. All code is network-first now.
 //  - Background cache writes are wrapped in waitUntil so the browser cannot kill them half-way.
-const CACHE = 'ctb-v13';
+const CACHE = 'ctb-v14';
 const SHELL = [
   './',
   './index.html',
   './analysis.js',
   './marketdata.js',
-  './atb/atb.css',
-  './atb/config.js',
-  './atb/ctb-http.js',
-  './atb/binance.js',
-  './atb/bybit.js',
-  './atb/marketAdapter.js',
-  './atb/analysis.js',
-  './atb/scanner.js',
-  './atb/ctb-ui.js',
+  './atb.css',
+  './config.js',
+  './ctb-http.js',
+  './binance.js',
+  './bybit.js',
+  './marketAdapter.js',
+  './atb-analysis.js',
+  './scanner.js',
+  './ctb-ui.js',
   './analysis.worker.js',
   './strategies.js',
   './backtest.js',
