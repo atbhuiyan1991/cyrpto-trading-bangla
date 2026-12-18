@@ -1,2 +1,76 @@
-# cyrpto-trading-bangla
-Bangla Crypto and Trading Analaysis
+# Abu Talab Bhuiyan | Pro Crypto Trading Terminal
+
+বাংলা ভাষার ক্রিপ্টো ফিউচার্স ট্রেডিং টার্মিনাল। মার্কেট বিশ্লেষণ, SMC সংকেত, ব্যাকটেস্ট, জার্নাল ও Telegram অ্যালার্ট এক জায়গায়। ইনস্টল করা যায় (PWA)।
+
+**লাইভ সাইট:** https://atbhuiyan1991.github.io/cyrpto-trading-bangla/
+
+> ⚠️ **সতর্কতা:** এই প্রজেক্ট শুধু শিক্ষামূলক। এটি আর্থিক পরামর্শ নয়। ফিউচার্স ট্রেডিংয়ে পুরো মূলধন হারানোর ঝুঁকি আছে। ব্যবহারের দায়িত্ব আপনার।
+
+## ফিচার
+
+| বিভাগ | কী আছে |
+|---|---|
+| ড্যাশবোর্ড | গ্লোবাল মার্কেট ওভারভিউ, Binance Futures লাইভ টিকার, অ্যাকাউন্ট ও পারফরম্যান্স সারাংশ |
+| বিশ্লেষণ | EMA ট্রেন্ড প্যানেল, মাল্টি-টাইমফ্রেম কনফ্লুয়েন্স, SMC স্মার্ট ডিটেকশন, Fibonacci, Funding Rate ও Open Interest, Kill Zone সেশন (ওমান GST, UTC+4) |
+| চার্ট ও ট্রেড | TradingView চার্ট, কুইক ট্রেড, ওপেন পজিশন, পজিশনের Entry/SL/TP ওভারলে চার্ট (📍 Positions) |
+| মার্কেট | লাইভ মার্কেট, গেইনার/লুজার/ভলিউম স্ক্যানার, ওয়াচলিস্ট, পজিশন ক্যালকুলেটর |
+| Autopilot ও Master Analysis | স্বয়ংক্রিয় স্ক্যানার, একটি সিম্বলের পূর্ণ বিশ্লেষণ |
+| **ATB SMC Sequence Scanner** | অল্টকয়েনে Sweep → MSS → OB Retest → কনফার্মেশন সংকেত (নিচে বিস্তারিত) |
+| ব্যাকটেস্ট | অ্যাপের ভেতরের Backtest Engine + আলাদা ATB ব্যাকটেস্ট পেজ (`atb-backtest.html`) |
+| জার্নাল ও ডিসিপ্লিন | ট্রেডিং জার্নাল, Trading Discipline, Backup ও Restore |
+| Smart Alerts | মূল্য ও সংকেত ট্রিগার, ট্রিগার ইতিহাস |
+| ভাষা | বাংলা ও ইংরেজি (`i18n.js`) |
+| অ্যাকাউন্ট | লগইন/রেজিস্টার (Supabase), ট্রেডিং অ্যাক্সেস অনুমোদন, অ্যাডমিন প্যানেল |
+
+## ATB কৌশল (SMC Sequence)
+
+শুধু অল্টকয়েন স্ক্যান হয় (BTC, ETH, স্টেবল ও র‍্যাপড কয়েন বাদ)। প্রতিটি ধাপ পূরণ হলে তবেই **VALID SETUP**:
+
+1. **Liquidity Sweep (15m):** আগের দিনের উচ্চ (PDH) বা নিম্ন (PDL) ভেঙে ক্যান্ডেল ফিরে আসে।
+2. **MSS (5m):** স্পষ্ট ডিসপ্লেসমেন্টসহ Market Structure Shift, আর তার আগের Order Block।
+3. **OB Retest:** দাম OB জোনে ফিরে ছোঁয়।
+4. **কনফার্মেশন (1m):** ছোঁয়ার পর দিকের পক্ষে কনফার্মেশন ক্যান্ডেল।
+
+ফিল্টার: ২৪ ঘণ্টার ভলিউম কমপক্ষে ১৫M USDT, স্প্রেড ≤ ০.১৫%, ATR সীমা, BTC উল্টো দিকে ০.৬% সরলে বাতিল, ন্যূনতম R:R ১.৮, TP সর্বোচ্চ ৪R, SL দূরত্ব ≤ ৩.৫%। সব সংখ্যা `config.js`-এ। শুধু বন্ধ (closed) ক্যান্ডেল ব্যবহার হয়, তাই সংকেত রিপেইন্ট হয় না।
+
+## Telegram অ্যালার্ট
+
+- **সার্ভার স্ক্যান (সাইট বন্ধ থাকলেও):** Supabase Edge Function `atb-alerts` প্রতি ৩ মিনিটে pg_cron দিয়ে একই ATB ইঞ্জিন চালায়। সোর্স `supabase/functions/atb-alerts/`-এ, cron SQL `atb-cron.sql`-এ।
+- **ব্রাউজার (সাইট খোলা থাকলে):** ATB স্ক্রিনে "Send to Telegram" টিক দিলে সংকেত `alerts` ফাংশনের `atb_notify` অ্যাকশনে যায়।
+- দুটোই `notify_log` দেখে ডুপ্লিকেট বাদ দেয় (একই সিম্বল ও দিক ৪৫ মিনিটে একবার)।
+- আগে সেটিংসে Telegram লিংক যাচাই করতে হবে। প্রয়োজনীয় সিক্রেট: `TELEGRAM_BOT_TOKEN`, `CRON_SECRET`।
+
+## প্রজেক্টের গঠন
+
+```
+index.html, app.js, i18n.js, sw.js, manifest.webmanifest   অ্যাপ শেল, লজিক, ভাষা, PWA ক্যাশ
+analysis.js, analysis.worker.js, strategies.js              ইন্ডিকেটর ও বিশ্লেষণ (ওয়ার্কারে চলে)
+backtest.js, marketdata.js, position-overlay.js             ব্যাকটেস্ট, মার্কেট ডেটা, পজিশন ওভারলে
+supabase.js                                                 Supabase ক্লায়েন্ট (লগইন ও ফাংশন কল)
+atb-analysis.js, scanner.js, ctb-ui.js, atb.css             ATB ইঞ্জিন, স্ক্যানার ও UI
+config.js, binance.js, bybit.js, marketAdapter.js, ctb-http.js   ATB কনফিগ ও এক্সচেঞ্জ অ্যাডাপ্টার
+atb-backtest.html                                           আলাদা ATB ব্যাকটেস্ট পেজ (স্বয়ংসম্পূর্ণ)
+supabase/functions/atb-alerts/                              সার্ভার-সাইড ATB অ্যালার্ট ফাংশন
+```
+
+ফ্রন্টএন্ড সম্পূর্ণ স্ট্যাটিক (কোনো বিল্ড স্টেপ নেই)। ডেটা Binance ও Bybit-এর পাবলিক API থেকে আসে। ট্রেড, অ্যাকাউন্ট ও অ্যালার্ট Supabase Edge Functions দিয়ে চলে।
+
+## লোকালি চালানো
+
+```bash
+python3 -m http.server 8080
+# তারপর http://localhost:8080 খুলুন
+```
+
+Service Worker শুধু `localhost` বা HTTPS-এ কাজ করে।
+
+## ডিপ্লয় (GitHub Pages)
+
+1. ফাইল commit করে Pages শাখায় push করুন।
+2. কোড বদলালে `sw.js`-এর `CACHE` ভার্সন (যেমন `ctb-v15` → `ctb-v16`) বাড়ান, নইলে পুরনো ক্যাশ থেকে যেতে পারে।
+3. Edge Function ডিপ্লয় আলাদা: Supabase প্রজেক্টে `supabase/functions/atb-alerts/` ডিপ্লয় করে `atb-cron.sql` চালান।
+
+## লাইসেন্স ও ক্রেডিট
+
+- চার্ট ওভারলের জন্য [Lightweight Charts](https://github.com/tradingview/lightweight-charts) (Apache-2.0) ভেন্ডর করা আছে। লাইসেন্স: `LIGHTWEIGHT-CHARTS-LICENSE.txt`।
+- লেখক: Abu Talab Bhuiyan
