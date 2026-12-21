@@ -19,6 +19,7 @@
 | ব্যাকটেস্ট | অ্যাপের ভেতরের Backtest Engine + আলাদা ATB ব্যাকটেস্ট পেজ (`atb-backtest.html`) |
 | জার্নাল ও ডিসিপ্লিন | ট্রেডিং জার্নাল, Trading Discipline, Backup ও Restore |
 | Smart Alerts | মূল্য ও সংকেত ট্রিগার, ট্রিগার ইতিহাস |
+| Dynamic Exit | খোলা পজিশনের এক্সিট স্ট্যাটাস (Current R, Break-even, আংশিক মুনাফা, Trailing, Reversal, জার্নাল) ও Demo/Testnet-এর জন্য অটো-এক্সিট সুইচ |
 | ভাষা | বাংলা ও ইংরেজি (`i18n.js`) |
 | অ্যাকাউন্ট | লগইন/রেজিস্টার (Supabase), ট্রেডিং অ্যাক্সেস অনুমোদন, অ্যাডমিন প্যানেল |
 
@@ -35,10 +36,17 @@
 
 ## Telegram অ্যালার্ট
 
-- **সার্ভার স্ক্যান (সাইট বন্ধ থাকলেও):** Supabase Edge Function `atb-alerts` প্রতি ৩ মিনিটে pg_cron দিয়ে একই ATB ইঞ্জিন চালায়। সোর্স `supabase/functions/atb-alerts/`-এ, cron SQL `atb-cron.sql`-এ।
+- **সার্ভার স্ক্যান (সাইট বন্ধ থাকলেও):** Supabase Edge Function `atb-alerts` প্রতি ৩ মিনিটে pg_cron দিয়ে একই ATB ইঞ্জিন চালায়। সোর্স রিপোর মূল ফোল্ডারের `index.ts` ও `atb_engine.js`-এ, cron SQL `atb-cron.sql`-এ (এগুলো সাইট লোড করে না)।
 - **ব্রাউজার (সাইট খোলা থাকলে):** ATB স্ক্রিনে "Send to Telegram" টিক দিলে সংকেত `alerts` ফাংশনের `atb_notify` অ্যাকশনে যায়।
 - দুটোই `notify_log` দেখে ডুপ্লিকেট বাদ দেয় (একই সিম্বল ও দিক ৪৫ মিনিটে একবার)।
 - আগে সেটিংসে Telegram লিংক যাচাই করতে হবে। প্রয়োজনীয় সিক্রেট: `TELEGRAM_BOT_TOKEN`, `CRON_SECRET`।
+
+## Dynamic Exit (অটো-এক্সিট)
+
+Supabase-এর `exit-manager` ফাংশন ব্রাউজার বন্ধ থাকলেও প্রতি মিনিটে পজিশন দেখে। ধাপ: **+1R** এ SL → Entry (Break-even, এক্সচেঞ্জ থেকে যাচাই করে), **+1.5R** এ ৫০% reduce-only ক্লোজ, **+2R** এ Hybrid Trailing (structure + ATR), এবং Strong Reversal Exit। মূল Initial SL ও R কখনো বদলায় না। Trailing ও Reversal ডিফল্টে বন্ধ, ব্যাকটেস্টে পরামিতি ঠিক হওয়ার পর চালু হবে।
+
+- শুধু **Demo/Testnet**-এ, প্রতি ইউজারের নিজের opt-in সুইচে (সাইটের "Dynamic Exit" প্যানেল)। **Live-এ অটো-এক্সিট নেই** (আলাদা অনুমোদন লাগে)।
+- ব্যর্থ হলে বিদ্যমান SL অক্ষত থাকে; প্রতিটি কাজের কারণ সার্ভারের জার্নালে (`position_events`) থাকে ও প্যানেলে দেখা যায়।
 
 ## প্রজেক্টের গঠন
 
@@ -50,7 +58,8 @@ supabase.js                                                 Supabase ক্ল�
 atb-analysis.js, scanner.js, ctb-ui.js, atb.css             ATB ইঞ্জিন, স্ক্যানার ও UI
 config.js, binance.js, bybit.js, marketAdapter.js, ctb-http.js   ATB কনফিগ ও এক্সচেঞ্জ অ্যাডাপ্টার
 atb-backtest.html                                           আলাদা ATB ব্যাকটেস্ট পেজ (স্বয়ংসম্পূর্ণ)
-supabase/functions/atb-alerts/                              সার্ভার-সাইড ATB অ্যালার্ট ফাংশন
+index.ts, atb_engine.js, atb-cron.sql                       সার্ভার-সাইড ATB অ্যালার্ট ফাংশনের সোর্স (সাইট লোড করে না)
+exit-ui.js                                                   Dynamic Exit স্ট্যাটাস প্যানেল
 ```
 
 ফ্রন্টএন্ড সম্পূর্ণ স্ট্যাটিক (কোনো বিল্ড স্টেপ নেই)। ডেটা Binance ও Bybit-এর পাবলিক API থেকে আসে। ট্রেড, অ্যাকাউন্ট ও অ্যালার্ট Supabase Edge Functions দিয়ে চলে।
@@ -68,7 +77,7 @@ Service Worker শুধু `localhost` বা HTTPS-এ কাজ করে।
 
 1. ফাইল commit করে Pages শাখায় push করুন।
 2. কোড বদলালে `sw.js`-এর `CACHE` ভার্সন (যেমন `ctb-v15` → `ctb-v16`) বাড়ান, নইলে পুরনো ক্যাশ থেকে যেতে পারে।
-3. Edge Function ডিপ্লয় আলাদা: Supabase প্রজেক্টে `supabase/functions/atb-alerts/` ডিপ্লয় করে `atb-cron.sql` চালান।
+3. Edge Function ডিপ্লয় আলাদা: Supabase প্রজেক্টে `index.ts` + `atb_engine.js` ফাংশন `atb-alerts` হিসেবে ডিপ্লয় করে `atb-cron.sql` চালান।
 
 ## লাইসেন্স ও ক্রেডিট
 
