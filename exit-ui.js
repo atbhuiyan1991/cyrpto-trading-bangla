@@ -1,6 +1,6 @@
 /* exit-ui.js — Dynamic Exit status panel for the CTB website.
    A self-contained add-on: it does not touch app.js. It READS your own rows (position_state / position_events, protected by Row Level Security)
-   and lets you switch the exit manager on/off for Demo/Testnet. LIVE is not available (separate approval).
+   and lets you switch the exit manager on/off for Demo/Testnet/Live (Live uses real money).
    Text: this panel carries its own Bangla/English strings (follows the site language `ctb-lang`) and is marked data-no-i18n so the site's
    text translator cannot half-translate it. All data is rendered with textContent only (no innerHTML). */
 (function () {
@@ -12,7 +12,7 @@
 
   var I = {
     bn: { title: 'Dynamic Exit — স্ট্যাটাস', login: 'অটো-এক্সিট দেখতে আগে লগইন করুন।', unknown: 'ম্যানেজারের অবস্থা আনা যায়নি', mOff: 'ম্যানেজার: বন্ধ (গ্লোবাল সুইচ)', mDry: 'ম্যানেজার: চালু (শুধু পরীক্ষামূলক Dry-run, কিছু সরায় না)', mOn: 'ম্যানেজার: চালু', uOn: 'আপনার অটো-এক্সিট: চালু', uOff: 'আপনার অটো-এক্সিট: বন্ধ', lastWork: 'শেষ কাজ',
-      exch: 'এক্সচেঞ্জ', auto: ' অটো-এক্সিট চালু (BE → ৫০% → ট্রেইলিং)', liveNote: 'Live-এ অটো-এক্সিট উপলব্ধ নয় (আলাদা অনুমোদন লাগে)।', saving: 'সংরক্ষণ হচ্ছে…', saved: 'সংরক্ষিত', failed: 'ব্যর্থ: ', needLogin: 'আগে লগইন করুন',
+      exch: 'এক্সচেঞ্জ', auto: ' অটো-এক্সিট চালু (BE → ৫০% → ট্রেইলিং)', liveNote: 'Live Auto-Exit আসল পজিশনের Stop Loss সরায় ও আংশিক ক্লোজ করে। শুধু এই সাইট থেকে দেওয়া অর্ডার দেখে।', saving: 'সংরক্ষণ হচ্ছে…', saved: 'সংরক্ষিত', failed: 'ব্যর্থ: ', needLogin: 'আগে লগইন করুন',
       noPos: 'কোনো খোলা পজিশনের এক্সিট স্টেট নেই। (নতুন অর্ডারের পর এখানে দেখা যাবে।)', recent: 'সাম্প্রতিক বন্ধ পজিশন', journal: 'Exit জার্নাল (কারণসহ)', loadErr: 'তথ্য আনা যায়নি', noPrice: '— (মূল্য আনা যায়নি)',
       kCur: 'Current R', kStage: 'Exit Stage', kEntry: 'Entry (fill) / মূল SL / R', kLev: 'লেভেল (BE · +1R · +1.5R · +2R)', kBE: 'Break Even', kPT: 'Partial Profit', kTr: 'Trailing SL', kSL: 'এক্সচেঞ্জে SL (শেষ যাচাইকৃত)', kRv: 'Strong Reversal', kQty: 'অবশিষ্ট পরিমাণ', kAct: 'শেষ Exit Action', kHealth: 'Exit Manager Health', trOff: '— (বন্ধ বা +2R-এর অপেক্ষা)',
       s_err: 'ত্রুটি — ম্যানেজার থেমেছে', s_rev: 'Strong Reversal Exit চলছে', s3: 'Stage 3 — Trailing সক্রিয়', s2: 'Stage 2 — আংশিক মুনাফা নেওয়া হয়েছে', s1: 'Stage 1 — Break-even সম্পন্ন', s0: 'Stage 0 — +1R-এর অপেক্ষা',
@@ -21,7 +21,7 @@
       rv: { none: 'বন্ধ/অপেক্ষায়', watching: 'পর্যবেক্ষণ', triggered: 'ট্রিগার — ক্লোজ চলছে', closed: 'ক্লোজ সম্পন্ন', failed: 'ক্লোজ ব্যর্থ' },
       ago: ['সেকেন্ড আগে', 'মিনিট আগে', 'ঘণ্টা আগে', 'দিন আগে'], dry: '[Dry-run] ' },
     en: { title: 'Dynamic Exit — Status', login: 'Log in to see Auto-Exit.', unknown: 'Manager status unavailable', mOff: 'Manager: OFF (global switch)', mDry: 'Manager: ON (Dry-run only, moves nothing)', mOn: 'Manager: ON', uOn: 'Your Auto-Exit: ON', uOff: 'Your Auto-Exit: OFF', lastWork: 'Last action',
-      exch: 'Exchange', auto: ' Auto-Exit on (BE → 50% → trailing)', liveNote: 'Auto-Exit is not available on Live (needs separate approval).', saving: 'Saving…', saved: 'Saved', failed: 'Failed: ', needLogin: 'Log in first',
+      exch: 'Exchange', auto: ' Auto-Exit on (BE → 50% → trailing)', liveNote: 'Live Auto-Exit moves stop-losses and closes part of real positions. It only manages orders placed from this site.', saving: 'Saving…', saved: 'Saved', failed: 'Failed: ', needLogin: 'Log in first',
       noPos: 'No open position has exit state yet. (It appears here after a new order.)', recent: 'Recently closed positions', journal: 'Exit journal (with reasons)', loadErr: 'Could not load data', noPrice: '— (price unavailable)',
       kCur: 'Current R', kStage: 'Exit stage', kEntry: 'Entry (fill) / original SL / R', kLev: 'Levels (BE · +1R · +1.5R · +2R)', kBE: 'Break-even', kPT: 'Partial profit', kTr: 'Trailing SL', kSL: 'SL on exchange (last verified)', kRv: 'Strong reversal', kQty: 'Remaining quantity', kAct: 'Last exit action', kHealth: 'Exit manager health', trOff: '— (off, or waiting for +2R)',
       s_err: 'Error — manager stopped', s_rev: 'Strong-reversal exit in progress', s3: 'Stage 3 — Trailing active', s2: 'Stage 2 — partial profit taken', s1: 'Stage 1 — Break-even done', s0: 'Stage 0 — waiting for +1R',
@@ -76,11 +76,12 @@
   function settingsBox() {
     var x = T(), box = el('div', 'xu-set'), ex = el('select'), env = el('select'), cb = el('input'), lab = el('label'), msg = el('span', 'xu-msg'), loggedIn = !!token();
     [['bybit', 'Bybit'], ['binance', 'Binance']].forEach(function (o) { var e = el('option', '', o[1]); e.value = o[0]; ex.appendChild(e); });
-    [['demo', 'Demo'], ['testnet', 'Testnet']].forEach(function (o) { var e = el('option', '', o[1]); e.value = o[0]; env.appendChild(e); });
+    [['demo', 'Demo'], ['testnet', 'Testnet'], ['live', 'Live']].forEach(function (o) { var e = el('option', '', o[1]); e.value = o[0]; env.appendChild(e); });
     cb.type = 'checkbox'; cb.disabled = !loggedIn; lab.appendChild(cb); lab.appendChild(document.createTextNode(x.auto));
     function sync() { var r = (last.settings ? last.settings.rows : []).filter(function (q) { return q.ex === ex.value && q.env === env.value; })[0]; cb.checked = !!(r && r.enabled); }
     ex.onchange = env.onchange = sync; sync();
     cb.onchange = function () {
+      if (cb.checked && env.value === 'live' && !window.confirm(x.liveNote)) { cb.checked = false; return; }
       cb.disabled = true; msg.textContent = x.saving;
       api('/functions/v1/exit-manager', { method: 'POST', body: JSON.stringify({ action: 'settings_set', ex: ex.value, env: env.value, enabled: cb.checked }) })
         .then(function (j) { msg.textContent = j && j.error ? j.error : x.saved; refresh(); })
