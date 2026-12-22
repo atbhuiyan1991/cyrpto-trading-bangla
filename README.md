@@ -1,5 +1,6 @@
-# Abu Talab Bhuiyan | Pro Crypto Trading Terminal
+# ATB PRO | Pro Crypto Trading Terminal
 
+![ATB PRO](my-logo2.png)
 বাংলা ভাষার ক্রিপ্টো ফিউচার্স ট্রেডিং টার্মিনাল। মার্কেট বিশ্লেষণ, SMC সংকেত, ব্যাকটেস্ট, জার্নাল ও Telegram অ্যালার্ট এক জায়গায়। ইনস্টল করা যায় (PWA)।
 
 **লাইভ সাইট:** https://atbhuiyan1991.github.io/cyrpto-trading-bangla/
@@ -82,4 +83,4 @@ Service Worker শুধু `localhost` বা HTTPS-এ কাজ করে।
 ## লাইসেন্স ও ক্রেডিট
 
 - চার্ট ওভারলের জন্য [Lightweight Charts](https://github.com/tradingview/lightweight-charts) (Apache-2.0) ভেন্ডর করা আছে। লাইসেন্স: `LIGHTWEIGHT-CHARTS-LICENSE.txt`।
-- লেখক: Abu Talab Bhuiyan
+- Founder: Abu Talab Bhuiyan
