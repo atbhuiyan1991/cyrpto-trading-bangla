@@ -275,3 +275,21 @@
 #atb-scanner .atb-tg input{width:auto}
 #atb-scanner .card-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px}
 #atb-scanner .atb-send-hint{font-size:.72rem;color:var(--atb-muted)}
+
+/* About ATB PRO: black & gold, scoped to #about-atb */
+#about-atb{background:#08090a;border-color:#6b5720;color:#eee8d8}
+#about-atb h2,#about-atb h3{color:#e9c45a}
+#about-atb h3{margin:0 0 8px;font-size:14px}
+#about-atb p{margin:0;line-height:1.65}
+#about-atb .about-hero{display:flex;align-items:center;gap:20px;padding:8px 0 20px;margin-bottom:16px;border-bottom:1px solid #6b5720}
+#about-atb .about-hero img{width:104px;height:104px;object-fit:contain;flex-shrink:0;border-radius:14px}
+#about-atb .about-hero p{max-width:65ch}
+#about-atb .about-hero .about-tag{font-size:22px;font-weight:700;color:#e9c45a;margin-bottom:8px}
+#about-atb .about-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+#about-atb .about-card{background:#121315;border:1px solid #3a321b;border-radius:10px;padding:16px}
+#about-atb .about-wide{grid-column:1/-1}
+#about-atb ul{margin:0;padding-left:18px;line-height:1.8}
+#about-atb li::marker{color:#e9c45a}
+#about-atb .about-risk{border-color:#9a7b25}
+#about-atb .about-credit{margin-top:16px;text-align:center;font-size:12px;color:#a89f88}
+@media(max-width:700px){#about-atb .about-hero{flex-direction:column;text-align:center}#about-atb .about-grid{grid-template-columns:1fr}}
