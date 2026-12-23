@@ -96,7 +96,7 @@
       await loadLib();
       const raw = s.ex === 'bybit'
         ? (await get(`https://api.bybit.com/v5/market/kline?category=linear&symbol=${s.symbol}&interval=15&limit=200`)).result.list.slice().reverse()
-        : await get(`https://fapi.binance.com/fapi/v1/klines?symbol=${s.symbol}&interval=15&limit=200`);
+        : await get(`https://fapi.binance.com/fapi/v1/klines?symbol=${s.symbol}&interval=15m&limit=200`);
       closeChart();
       box = document.createElement('div');
       box.innerHTML = `<p><strong>${s.symbol} · 15m · ${s.long ? 'LONG' : 'SHORT'}</strong> <button type="button" data-crt-close>${T('বন্ধ', 'Close')}</button></p><div style="height:360px"></div>`;
