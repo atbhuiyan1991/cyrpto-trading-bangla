@@ -11,6 +11,8 @@ const SignalScanner = (() => {
 
   function passesScannerFilters(t, cfg) {
     if (!t || !(t.lastPrice > 0)) return false;
+    // crypto only; null = could not verify, so skip rather than risk a stock/commodity signal
+    if (cfg.scanner.altOnly && (t.nonCrypto === true || t.nonCrypto === null)) return false;
     if (!(t.quoteVolume24h >= cfg.scanner.minQuoteVolume24h)) return false;
     // spreadPct === null means "unknown" -> don't reject on missing data.
     if (t.spreadPct !== null && t.spreadPct > cfg.scanner.maxSpreadPct) return false;

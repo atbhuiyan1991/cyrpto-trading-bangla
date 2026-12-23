@@ -16,6 +16,19 @@ const BinanceExchange = (() => {
     };
   }
 
+  // Crypto-only filter: Binance marks stock/ETF/commodity perps as TRADIFI_PERPETUAL.
+  let cryptoCache = null;
+  async function cryptoSymbols() {
+    if (cryptoCache && Date.now() - cryptoCache.at < 3600000) return cryptoCache.set;
+    try {
+      const info = await Http.getJson(`${BASE_URL}/fapi/v1/exchangeInfo`);
+      const set = new Set(info.symbols.filter((s) => s.contractType === 'PERPETUAL').map((s) => s.symbol));
+      if (!set.size) return null;
+      cryptoCache = { at: Date.now(), set };
+      return set;
+    } catch (e) { return cryptoCache ? cryptoCache.set : null; }
+  }
+
   async function fetch24hTickers() {
     // NOTE: /ticker/24hr on Futures has NO bid/ask fields, so the spread has to
     // come from /ticker/bookTicker. If that call fails, spreadPct stays null
@@ -26,6 +39,7 @@ const BinanceExchange = (() => {
     ]);
 
     if (!Array.isArray(data)) throw new Error('Binance ticker: unexpected response');
+    const cryptoSet = await cryptoSymbols();
 
     const bookMap = new Map();
     if (Array.isArray(book)) {
@@ -47,7 +61,8 @@ const BinanceExchange = (() => {
           lastPrice: Number(t.lastPrice),
           quoteVolume24h: Number(t.quoteVolume),
           priceChangePct24h: Number(t.priceChangePercent),
-          spreadPct
+          spreadPct,
+          nonCrypto: cryptoSet ? !cryptoSet.has(t.symbol) : null
         };
       });
   }

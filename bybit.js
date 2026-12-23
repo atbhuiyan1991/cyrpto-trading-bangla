@@ -33,10 +33,29 @@ const BybitExchange = (() => {
     };
   }
 
+  // Crypto-only filter: Bybit labels TradFi perps with symbolType.
+  let tradfiCache = null;
+  async function tradfiSymbols() {
+    if (tradfiCache && Date.now() - tradfiCache.at < 3600000) return tradfiCache.set;
+    try {
+      const set = new Set();
+      let cursor = '';
+      do {
+        const j = await Http.getJson(`${BASE_URL}/v5/market/instruments-info?category=linear&limit=1000${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`);
+        assertOk(j, 'Bybit instruments');
+        for (const i of j.result.list) if (/^(stock|etf|commodity|forex)$/i.test(i.symbolType || '') || i.underlyingTicker) set.add(i.symbol);
+        cursor = j.result.nextPageCursor || '';
+      } while (cursor);
+      tradfiCache = { at: Date.now(), set };
+      return set;
+    } catch (e) { return tradfiCache ? tradfiCache.set : null; }
+  }
+
   async function fetch24hTickers() {
     const json = await Http.getJson(`${BASE_URL}/v5/market/tickers?category=linear`);
     assertOk(json, 'Bybit ticker');
     const list = (json.result && json.result.list) || [];
+    const tradfi = await tradfiSymbols();
 
     return list
       .filter((t) => typeof t.symbol === 'string' && t.symbol.endsWith('USDT'))
@@ -52,7 +71,8 @@ const BybitExchange = (() => {
           lastPrice: Number(t.lastPrice),
           quoteVolume24h: Number(t.turnover24h),
           priceChangePct24h: Number(t.price24hPcnt) * 100,
-          spreadPct
+          spreadPct,
+          nonCrypto: tradfi ? tradfi.has(t.symbol) : null
         };
       });
   }
