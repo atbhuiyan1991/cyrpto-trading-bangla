@@ -476,6 +476,13 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 </section>
 
 
+<section id="crt-panel" data-ws="signals" class="panel">
+  <h2>📐 CRT Signal (4h + 15m)</h2>
+  <p><select id="crt-ex"><option value="binance">Binance</option><option value="bybit">Bybit</option></select> <button id="crt-scan" type="button">স্ক্যান</button> <small id="crt-status"></small></p>
+  <h3>কনফার্ম সংকেত</h3><div id="crt-ready" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+  <h3>কনফার্মেশনের অপেক্ষায়</h3><div id="crt-watch" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+  <p><small>শিক্ষামূলক সংকেত, আর্থিক পরামর্শ নয়।</small></p>
+</section>
 <section id="backtest" data-ws="lab" class="panel">
 <div class="section-head"><h2>📊 Backtest Engine</h2><span class="badge">Signal Engine v1</span></div>
 <div class="form-grid">
@@ -635,5 +642,6 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 <script src="scanner.js" defer></script>
 <script src="ctb-ui.js" defer></script>
 <script src="exit-ui.js" defer></script>
+<script src="crt-panel.js"></script>
 </body>
 </html>
