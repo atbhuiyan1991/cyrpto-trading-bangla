@@ -147,6 +147,19 @@ const BinanceExchange = (() => {
     };
   }
 
+  // Crypto-only filter: Binance marks stock/ETF/commodity perps as TRADIFI_PERPETUAL.
+  let cryptoCache = null;
+  async function cryptoSymbols() {
+    if (cryptoCache && Date.now() - cryptoCache.at < 3600000) return cryptoCache.set;
+    try {
+      const info = await Http.getJson(`${BASE_URL}/fapi/v1/exchangeInfo`);
+      const set = new Set(info.symbols.filter((s) => s.contractType === 'PERPETUAL').map((s) => s.symbol));
+      if (!set.size) return null;
+      cryptoCache = { at: Date.now(), set };
+      return set;
+    } catch (e) { return cryptoCache ? cryptoCache.set : null; }
+  }
+
   async function fetch24hTickers() {
     // NOTE: /ticker/24hr on Futures has NO bid/ask fields, so the spread has to
     // come from /ticker/bookTicker. If that call fails, spreadPct stays null
@@ -157,6 +170,7 @@ const BinanceExchange = (() => {
     ]);
 
     if (!Array.isArray(data)) throw new Error('Binance ticker: unexpected response');
+    const cryptoSet = await cryptoSymbols();
 
     const bookMap = new Map();
     if (Array.isArray(book)) {
@@ -178,7 +192,8 @@ const BinanceExchange = (() => {
           lastPrice: Number(t.lastPrice),
           quoteVolume24h: Number(t.quoteVolume),
           priceChangePct24h: Number(t.priceChangePercent),
-          spreadPct
+          spreadPct,
+          nonCrypto: cryptoSet ? !cryptoSet.has(t.symbol) : null
         };
       });
   }
@@ -230,10 +245,29 @@ const BybitExchange = (() => {
     };
   }
 
+  // Crypto-only filter: Bybit labels TradFi perps with symbolType.
+  let tradfiCache = null;
+  async function tradfiSymbols() {
+    if (tradfiCache && Date.now() - tradfiCache.at < 3600000) return tradfiCache.set;
+    try {
+      const set = new Set();
+      let cursor = '';
+      do {
+        const j = await Http.getJson(`${BASE_URL}/v5/market/instruments-info?category=linear&limit=1000${cursor ? '&cursor=' + encodeURIComponent(cursor) : ''}`);
+        assertOk(j, 'Bybit instruments');
+        for (const i of j.result.list) if (/^(stock|etf|commodity|forex)$/i.test(i.symbolType || '') || i.underlyingTicker) set.add(i.symbol);
+        cursor = j.result.nextPageCursor || '';
+      } while (cursor);
+      tradfiCache = { at: Date.now(), set };
+      return set;
+    } catch (e) { return tradfiCache ? tradfiCache.set : null; }
+  }
+
   async function fetch24hTickers() {
     const json = await Http.getJson(`${BASE_URL}/v5/market/tickers?category=linear`);
     assertOk(json, 'Bybit ticker');
     const list = (json.result && json.result.list) || [];
+    const tradfi = await tradfiSymbols();
 
     return list
       .filter((t) => typeof t.symbol === 'string' && t.symbol.endsWith('USDT'))
@@ -249,7 +283,8 @@ const BybitExchange = (() => {
           lastPrice: Number(t.lastPrice),
           quoteVolume24h: Number(t.turnover24h),
           priceChangePct24h: Number(t.price24hPcnt) * 100,
-          spreadPct
+          spreadPct,
+          nonCrypto: tradfi ? tradfi.has(t.symbol) : null
         };
       });
   }
@@ -760,6 +795,8 @@ const SignalScanner = (() => {
 
   function passesScannerFilters(t, cfg) {
     if (!t || !(t.lastPrice > 0)) return false;
+    // crypto only; null = could not verify, so skip rather than risk a stock/commodity signal
+    if (cfg.scanner.altOnly && (t.nonCrypto === true || t.nonCrypto === null)) return false;
     if (!(t.quoteVolume24h >= cfg.scanner.minQuoteVolume24h)) return false;
     // spreadPct === null means "unknown" -> don't reject on missing data.
     if (t.spreadPct !== null && t.spreadPct > cfg.scanner.maxSpreadPct) return false;
