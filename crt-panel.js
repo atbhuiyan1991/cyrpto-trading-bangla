@@ -6,9 +6,13 @@
   const $ = (id) => document.getElementById(id);
   const H4 = 4 * 3600000, M15 = 900000, TOP_N = 30, MIN_RR = 1.5;
   let busy = false;
+  // follow the site's language setting (bn / en)
+  const T = (bn, en) => (window.CTBI18n && window.CTBI18n.getLang() === 'en' ? en : bn);
+  const STATES = { 'নজরে': 'Watching', 'কনফার্ম': 'Confirmed', 'TP2 লেগেছে': 'TP2 hit', 'SL লেগেছে': 'SL hit' };
+  const stateText = (v) => T(v, STATES[v] || v);
 
   $('crt-ex').insertAdjacentHTML('afterbegin', '<option value="both">Both (Binance + Bybit)</option>');
-  $('crt-scan').insertAdjacentHTML('afterend', ' <button id="crt-auto" type="button">Auto: OFF</button> <select id="crt-filter"><option value="">All States</option><option>কনফার্ম</option><option>নজরে</option><option>TP2 লেগেছে</option><option>SL লেগেছে</option></select>');
+  $('crt-scan').insertAdjacentHTML('afterend', ' <button id="crt-auto" type="button">Auto: OFF</button> <select id="crt-filter"><option value="">All States</option><option value="কনফার্ম"></option><option value="নজরে"></option><option value="TP2 লেগেছে"></option><option value="SL লেগেছে"></option></select>');
   let timer = null;
   const alerted = new Set(), key = (s) => s.ex + '|' + s.symbol;
 
@@ -75,9 +79,9 @@
     const side = s.long ? 'LONG' : 'SHORT', midAhead = s.entry !== null && (s.long ? s.mid > s.entry : s.mid < s.entry);
     const left = Math.max(0, Math.round((s.end + H4 - Date.now()) / 60000));
     const body = s.entry === null
-      ? `Price ${fp(s.price)}<br>Sweep SL ${fp(s.sl)}<br>Target ${fp(s.tp)}<br>বাকি ${Math.floor(left / 60)}ঘ ${left % 60}মি`
+      ? `Price ${fp(s.price)}<br>Sweep SL ${fp(s.sl)}<br>Target ${fp(s.tp)}<br>${T('বাকি', 'Time left')} ${Math.floor(left / 60)}${T('ঘ', 'h')} ${left % 60}${T('মি', 'm')}`
       : `Price ${fp(s.price)}<br>Entry ${fp(s.entry)}<br>SL ${fp(s.sl)}<br>TP1 ${midAhead ? fp(s.mid) : '—'}<br>TP2 ${fp(s.tp)}<br>R:R 1:${s.rr.toFixed(2)}`;
-    return `<div class="mini"><strong class="${s.long ? 'green' : 'red'}">${s.symbol} ${side}</strong> <small>${s.ex === 'bybit' ? 'Bybit' : 'Binance'}</small><br><small>${s.state}</small><div>${body}</div><button type="button" data-crt="${key(s)}">লেভেল চার্ট</button> <button type="button" data-crt-main="${key(s)}">মূল চার্ট</button>${s.state === 'কনফার্ম' ? ` <button type="button" data-crt-trade="${key(s)}">Send to Trade Panel</button>` : ` <button type="button" disabled>Send to Trade Panel (${s.entry === null ? 'কনফার্মের অপেক্ষা' : 'শেষ হয়ে গেছে'})</button>`}</div>`;
+    return `<div class="mini"><strong class="${s.long ? 'green' : 'red'}">${s.symbol} ${side}</strong> <small>${s.ex === 'bybit' ? 'Bybit' : 'Binance'}</small><br><small>${stateText(s.state)}</small><div>${body}</div><button type="button" data-crt="${key(s)}">${T('লেভেল চার্ট', 'Level chart')}</button> <button type="button" data-crt-main="${key(s)}">${T('মূল চার্ট', 'Main chart')}</button>${s.state === 'কনফার্ম' ? ` <button type="button" data-crt-trade="${key(s)}">${T('ট্রেড প্যানেলে পাঠান', 'Send to Trade Panel')}</button>` : ` <button type="button" disabled>${T('ট্রেড প্যানেলে পাঠান', 'Send to Trade Panel')} (${s.entry === null ? T('কনফার্মের অপেক্ষা', 'waiting for confirmation') : T('শেষ হয়ে গেছে', 'closed')})</button>`}</div>`;
   }
 
   // chart inside this panel; does not touch the site's main chart or positions overlay
@@ -95,7 +99,7 @@
         : await get(`https://fapi.binance.com/fapi/v1/klines?symbol=${s.symbol}&interval=15&limit=200`);
       closeChart();
       box = document.createElement('div');
-      box.innerHTML = `<p><strong>${s.symbol} · 15m · ${s.long ? 'LONG' : 'SHORT'}</strong> <button type="button" data-crt-close>বন্ধ</button></p><div style="height:360px"></div>`;
+      box.innerHTML = `<p><strong>${s.symbol} · 15m · ${s.long ? 'LONG' : 'SHORT'}</strong> <button type="button" data-crt-close>${T('বন্ধ', 'Close')}</button></p><div style="height:360px"></div>`;
       $('crt-status').parentElement.after(box);
       chart = LightweightCharts.createChart(box.lastElementChild, { autoSize: true, layout: { background: { color: 'transparent' }, textColor: '#888' }, timeScale: { timeVisible: true } });
       const series = chart.addCandlestickSeries();
@@ -107,21 +111,21 @@
         : [['Entry', s.entry, '#f0b90b'], ['SL', s.sl, '#f6465d'], ['TP2', s.tp, '#0ecb81']].concat(midAhead ? [['TP1', s.mid, '#0ecb81']] : []);
       lines.forEach(([title, price, color]) => series.createPriceLine({ title, price, color, axisLabelVisible: true }));
       box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    } catch (e) { $('crt-status').textContent = 'চার্ট খোলা যায়নি: ' + e.message; }
+    } catch (e) { $('crt-status').textContent = T('চার্ট খোলা যায়নি: ', 'Chart failed: ') + e.message; }
   }
   root.addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
     if (b.hasAttribute('data-crt-close')) return closeChart();
     const s = last.find((x) => key(x) === b.getAttribute('data-crt')); if (s) return openChart(s);
     const m = last.find((x) => key(x) === b.getAttribute('data-crt-main'));
-    if (m) { const B = window.CTBBridge; if (!B || !B.openChart) $('crt-status').textContent = 'app.js পুরোনো, নতুন app.js আপলোড করুন'; else B.openChart(m.symbol, m.ex); return; }
+    if (m) { const B = window.CTBBridge; if (!B || !B.openChart) $('crt-status').textContent = T('app.js পুরোনো, নতুন app.js আপলোড করুন', 'app.js is old, upload the new app.js'); else B.openChart(m.symbol, m.ex); return; }
     const t = last.find((x) => key(x) === b.getAttribute('data-crt-trade')); if (t) sendToPanel(t);
   });
 
   // only fills the Trade Panel / Calculator through the same bridge the ATB scanner uses; never sends an order
   async function sendToPanel(s) {
     const B = window.CTBBridge;
-    if (!B || !B.loadTicket) { $('crt-status').textContent = 'Trade Panel পাওয়া যায়নি'; return; }
+    if (!B || !B.loadTicket) { $('crt-status').textContent = T('ট্রেড প্যানেল পাওয়া যায়নি', 'Trade Panel not found'); return; }
     let r;
     try { r = await B.loadTicket({ symbol: s.symbol, exchange: s.ex.toUpperCase(), side: s.long ? 'LONG' : 'SHORT', entry: s.entry, sl: s.sl, tp: s.tp, state: 'VALID SETUP', updatedAt: s.scannedAt }); }
     catch (e) { r = { ok: false, message: 'Trade Panel error: ' + e.message }; }
@@ -133,8 +137,8 @@
   function render() {
     const f = $('crt-filter').value, list = last.filter((s) => !f || s.state === f);
     const wait = list.filter((s) => s.entry === null), done = list.filter((s) => s.entry !== null);
-    $('crt-ready').innerHTML = done.map(card).join('') || '<small>কোনো সংকেত নেই।</small>';
-    $('crt-watch').innerHTML = wait.map(card).join('') || '<small>নজরে কোনো কয়েন নেই।</small>';
+    $('crt-ready').innerHTML = done.map(card).join('') || `<small>${T('কোনো সংকেত নেই।', 'No signals.')}</small>`;
+    $('crt-watch').innerHTML = wait.map(card).join('') || `<small>${T('নজরে কোনো কয়েন নেই।', 'No coins being watched.')}</small>`;
   }
 
   function notify() { // new confirmed setups go to the Alert Center, like the other scanners
@@ -153,7 +157,7 @@
     if (busy) return;
     busy = true; $('crt-scan').disabled = true;
     const choice = $('crt-ex').value, found = [], errors = []; let failed = 0;
-    $('crt-status').textContent = 'স্ক্যান চলছে…';
+    $('crt-status').textContent = T('স্ক্যান চলছে…', 'Scanning…');
     for (const ex of choice === 'both' ? ['binance', 'bybit'] : [choice]) {
       try {
         const symbols = await topSymbols(ex);
@@ -173,12 +177,24 @@
       } catch (e) { errors.push(`${ex}: ${e.message}`); }
     }
     last = found; render(); notify();
-    $('crt-status').textContent = 'শেষ স্ক্যান ' + new Date().toLocaleTimeString() + (failed ? ` · ${failed}টি কয়েন পড়া যায়নি` : '') + (errors.length ? ' · ' + errors.join(', ') : '');
+    $('crt-status').textContent = T('শেষ স্ক্যান ', 'Last scan ') + new Date().toLocaleTimeString() + (failed ? ` · ${failed}${T('টি কয়েন পড়া যায়নি', ' coins could not be read')}` : '') + (errors.length ? ' · ' + errors.join(', ') : '');
     busy = false; $('crt-scan').disabled = false;
   }
 
   $('crt-scan').addEventListener('click', scan);
   $('crt-ex').addEventListener('change', () => { closeChart(); scan(); });
+  function applyLang() {
+    const h = root.querySelectorAll('h3');
+    h[0].textContent = T('কনফার্ম সংকেত', 'Confirmed signals');
+    h[1].textContent = T('কনফার্মেশনের অপেক্ষায়', 'Waiting for confirmation');
+    root.lastElementChild.firstElementChild.textContent = T('শিক্ষামূলক সংকেত, আর্থিক পরামর্শ নয়।', 'Educational signals, not financial advice.');
+    $('crt-scan').textContent = T('স্ক্যান', 'Scan');
+    Array.from($('crt-filter').options).forEach((o) => { o.textContent = o.value ? stateText(o.value) : T('সব অবস্থা', 'All states'); });
+    if (last.length) render();
+  }
+  if (window.CTBI18n) window.CTBI18n.onChange(applyLang);
+  document.addEventListener('DOMContentLoaded', applyLang);
+  applyLang();
   $('crt-filter').addEventListener('change', render);
   $('crt-auto').addEventListener('click', () => {
     if (timer) { clearInterval(timer); timer = null; } else { scan(); timer = setInterval(scan, 5 * 60000); }
