@@ -77,7 +77,7 @@
     const body = s.entry === null
       ? `Price ${fp(s.price)}<br>Sweep SL ${fp(s.sl)}<br>Target ${fp(s.tp)}<br>বাকি ${Math.floor(left / 60)}ঘ ${left % 60}মি`
       : `Price ${fp(s.price)}<br>Entry ${fp(s.entry)}<br>SL ${fp(s.sl)}<br>TP1 ${midAhead ? fp(s.mid) : '—'}<br>TP2 ${fp(s.tp)}<br>R:R 1:${s.rr.toFixed(2)}`;
-    return `<div class="mini"><strong class="${s.long ? 'green' : 'red'}">${s.symbol} ${side}</strong> <small>${s.ex === 'bybit' ? 'Bybit' : 'Binance'}</small><br><small>${s.state}</small><div>${body}</div><button type="button" data-crt="${key(s)}">চার্ট</button>${s.state === 'কনফার্ম' ? ` <button type="button" data-crt-trade="${key(s)}">Send to Trade Panel</button>` : ` <button type="button" disabled>Send to Trade Panel (${s.entry === null ? 'কনফার্মের অপেক্ষা' : 'শেষ হয়ে গেছে'})</button>`}</div>`;
+    return `<div class="mini"><strong class="${s.long ? 'green' : 'red'}">${s.symbol} ${side}</strong> <small>${s.ex === 'bybit' ? 'Bybit' : 'Binance'}</small><br><small>${s.state}</small><div>${body}</div><button type="button" data-crt="${key(s)}">লেভেল চার্ট</button> <button type="button" data-crt-main="${key(s)}">মূল চার্ট</button>${s.state === 'কনফার্ম' ? ` <button type="button" data-crt-trade="${key(s)}">Send to Trade Panel</button>` : ` <button type="button" disabled>Send to Trade Panel (${s.entry === null ? 'কনফার্মের অপেক্ষা' : 'শেষ হয়ে গেছে'})</button>`}</div>`;
   }
 
   // chart inside this panel; does not touch the site's main chart or positions overlay
@@ -113,6 +113,8 @@
     const b = ev.target.closest('button'); if (!b) return;
     if (b.hasAttribute('data-crt-close')) return closeChart();
     const s = last.find((x) => key(x) === b.getAttribute('data-crt')); if (s) return openChart(s);
+    const m = last.find((x) => key(x) === b.getAttribute('data-crt-main'));
+    if (m) { const B = window.CTBBridge; if (!B || !B.openChart) $('crt-status').textContent = 'app.js পুরোনো, নতুন app.js আপলোড করুন'; else B.openChart(m.symbol, m.ex); return; }
     const t = last.find((x) => key(x) === b.getAttribute('data-crt-trade')); if (t) sendToPanel(t);
   });
 
