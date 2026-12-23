@@ -81,7 +81,7 @@
     const body = s.entry === null
       ? `Price ${fp(s.price)}<br>Sweep SL ${fp(s.sl)}<br>Target ${fp(s.tp)}<br>${T('বাকি', 'Time left')} ${Math.floor(left / 60)}${T('ঘ', 'h')} ${left % 60}${T('মি', 'm')}`
       : `Price ${fp(s.price)}<br>Entry ${fp(s.entry)}<br>SL ${fp(s.sl)}<br>TP1 ${midAhead ? fp(s.mid) : '—'}<br>TP2 ${fp(s.tp)}<br>R:R 1:${s.rr.toFixed(2)}`;
-    return `<div class="mini"><strong class="${s.long ? 'green' : 'red'}">${s.symbol} ${side}</strong> <small>${s.ex === 'bybit' ? 'Bybit' : 'Binance'}</small><br><small>${stateText(s.state)}</small><div>${body}</div><button type="button" data-crt="${key(s)}">${T('লেভেল চার্ট', 'Level chart')}</button> <button type="button" data-crt-main="${key(s)}">${T('মূল চার্ট', 'Main chart')}</button>${s.state === 'কনফার্ম' ? ` <button type="button" data-crt-trade="${key(s)}">${T('ট্রেড প্যানেলে পাঠান', 'Send to Trade Panel')}</button>` : ` <button type="button" disabled>${T('ট্রেড প্যানেলে পাঠান', 'Send to Trade Panel')} (${s.entry === null ? T('কনফার্মের অপেক্ষা', 'waiting for confirmation') : T('শেষ হয়ে গেছে', 'closed')})</button>`}</div>`;
+    return `<div class="mini"><strong class="${s.long ? 'green' : 'red'}">${s.symbol} ${side}</strong> <small>${s.ex === 'bybit' ? 'Bybit' : 'Binance'}</small><br><small>${stateText(s.state)}</small><div>${body}</div><button type="button" data-crt="${key(s)}">${T('লেভেল চার্ট', 'Level chart')}</button> <button type="button" data-crt-main="${key(s)}">${T('মূল চার্ট', 'Main chart')}</button>${s.state === 'কনফার্ম' || s.state === 'নজরে' ? ` <button type="button" data-crt-trade="${key(s)}">${T('ট্রেড প্যানেলে পাঠান', 'Send to Trade Panel')}</button>` : ` <button type="button" disabled>${T('ট্রেড প্যানেলে পাঠান', 'Send to Trade Panel')} (${T('শেষ হয়ে গেছে', 'closed')})</button>`}</div>`;
   }
 
   // chart inside this panel; does not touch the site's main chart or positions overlay
@@ -126,8 +126,16 @@
   async function sendToPanel(s) {
     const B = window.CTBBridge;
     if (!B || !B.loadTicket) { $('crt-status').textContent = T('ট্রেড প্যানেল পাওয়া যায়নি', 'Trade Panel not found'); return; }
+    let entry = s.entry;
+    if (entry === null) { // not confirmed yet: warn, then use the last scanned price as entry
+      entry = s.price;
+      const rr = Math.abs(s.tp - entry) / Math.abs(entry - s.sl);
+      if (!window.confirm(T(
+        `⚠️ ${s.symbol} এখনো কনফার্ম হয়নি। দাম উল্টো দিকে গিয়ে SL লাগার ঝুঁকি বেশি।\nEntry ${fp(entry)} · SL ${fp(s.sl)} · TP ${fp(s.tp)} · R:R 1:${rr.toFixed(2)}\nতবুও Trade Panel-এ পাঠাবেন?`,
+        `⚠️ ${s.symbol} is NOT confirmed yet. Higher risk of price reversing into SL.\nEntry ${fp(entry)} · SL ${fp(s.sl)} · TP ${fp(s.tp)} · R:R 1:${rr.toFixed(2)}\nSend to the Trade Panel anyway?`))) return;
+    }
     let r;
-    try { r = await B.loadTicket({ symbol: s.symbol, exchange: s.ex.toUpperCase(), side: s.long ? 'LONG' : 'SHORT', entry: s.entry, sl: s.sl, tp: s.tp, state: 'VALID SETUP', updatedAt: s.scannedAt }); }
+    try { r = await B.loadTicket({ symbol: s.symbol, exchange: s.ex.toUpperCase(), side: s.long ? 'LONG' : 'SHORT', entry, sl: s.sl, tp: s.tp, state: 'VALID SETUP', updatedAt: s.scannedAt }); }
     catch (e) { r = { ok: false, message: 'Trade Panel error: ' + e.message }; }
     $('crt-status').textContent = r.message;
     if (B.toast) B.toast(r.message);
