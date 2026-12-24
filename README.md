@@ -17,6 +17,7 @@
 | মার্কেট | লাইভ মার্কেট, গেইনার/লুজার/ভলিউম স্ক্যানার, ওয়াচলিস্ট, পজিশন ক্যালকুলেটর |
 | Autopilot ও Master Analysis | স্বয়ংক্রিয় স্ক্যানার, একটি সিম্বলের পূর্ণ বিশ্লেষণ |
 | **ATB SMC Sequence Scanner** | অল্টকয়েনে Sweep → MSS → OB Retest → কনফার্মেশন সংকেত (নিচে বিস্তারিত) |
+| **CRT Signal** | ৪ ঘণ্টার Candle Range Theory সেটআপ ও ১৫ মিনিটের কনফার্মেশন (নিচে বিস্তারিত) |
 | ব্যাকটেস্ট | অ্যাপের ভেতরের Backtest Engine + আলাদা ATB ব্যাকটেস্ট পেজ (`atb-backtest.html`) |
 | জার্নাল ও ডিসিপ্লিন | ট্রেডিং জার্নাল, Trading Discipline, Backup ও Restore |
 | Smart Alerts | মূল্য ও সংকেত ট্রিগার, ট্রিগার ইতিহাস |
@@ -34,6 +35,20 @@
 4. **কনফার্মেশন (1m):** ছোঁয়ার পর দিকের পক্ষে কনফার্মেশন ক্যান্ডেল।
 
 ফিল্টার: ২৪ ঘণ্টার ভলিউম কমপক্ষে ১৫M USDT, স্প্রেড ≤ ০.১৫%, ATR সীমা, BTC উল্টো দিকে ০.৬% সরলে বাতিল, ন্যূনতম R:R ১.৮, TP সর্বোচ্চ ৪R, SL দূরত্ব ≤ ৩.৫%। সব সংখ্যা `config.js`-এ। শুধু বন্ধ (closed) ক্যান্ডেল ব্যবহার হয়, তাই সংকেত রিপেইন্ট হয় না।
+
+## CRT কৌশল (Candle Range Theory)
+
+ভলিউমে সেরা ৩০টি USDT perpetual স্ক্যান হয় (Binance, Bybit বা দুটোই)। শুধু বন্ধ ক্যান্ডেল দিয়ে সেটআপ ও কনফার্মেশন ঠিক হয়।
+
+1. **রেঞ্জ (4h):** আগের ক্যান্ডেলের High ও Low রেঞ্জ ঠিক করে। খুব ছোট রেঞ্জ বাদ।
+2. **Sweep (4h):** পরের ক্যান্ডেল একপাশ ভেঙে রেঞ্জের ভেতরে বন্ধ হয়। নিচে ভাঙলে LONG, উপরে ভাঙলে SHORT।
+3. **কনফার্মেশন (15m MSS):** Sweep-এর পরের swing high/low ভেঙে ক্যান্ডেল বন্ধ হতে হবে। পরের ৪ ঘণ্টায় না হলে, বা আগেই SL/TP ছুঁলে বাতিল।
+
+**লেভেল:** Entry কনফার্মেশন ক্যান্ডেলের closing দাম, SL sweep-এর সামান্য বাইরে, TP1 রেঞ্জের মাঝখান, TP2 রেঞ্জের অন্য প্রান্ত। কনফার্ম সংকেতে ন্যূনতম R:R ১.৫।
+
+**প্যানেল (Signals → CRT Signal):** Scan, Auto, স্টেট ফিল্টার, লেভেল চার্ট, মূল চার্ট ও Send to Trade Panel। কনফার্মের আগে Trade Panel-এ পাঠালে সতর্কবার্তা দেখায়। কোনো অর্ডার নিজে থেকে যায় না। সোর্স `crt-panel.js`।
+
+**Telegram:** Supabase Edge Function `crt-alerts` প্রতি ১৫ মিনিটে স্ক্যান করে শুধু কনফার্ম সংকেত পাঠায় (এর সোর্স এখনো এই রিপোতে নেই)।
 
 ## Telegram অ্যালার্ট
 
@@ -55,6 +70,7 @@ Supabase-এর `exit-manager` ফাংশন ব্রাউজার বন�
 index.html, app.js, i18n.js, sw.js, manifest.webmanifest   অ্যাপ শেল, লজিক, ভাষা, PWA ক্যাশ
 analysis.js, analysis.worker.js, strategies.js              ইন্ডিকেটর ও বিশ্লেষণ (ওয়ার্কারে চলে)
 backtest.js, marketdata.js, position-overlay.js             ব্যাকটেস্ট, মার্কেট ডেটা, পজিশন ওভারলে
+crt-panel.js                                                CRT Signal প্যানেল
 supabase.js                                                 Supabase ক্লায়েন্ট (লগইন ও ফাংশন কল)
 atb-analysis.js, scanner.js, ctb-ui.js, atb.css             ATB ইঞ্জিন, স্ক্যানার ও UI
 config.js, binance.js, bybit.js, marketAdapter.js, ctb-http.js   ATB কনফিগ ও এক্সচেঞ্জ অ্যাডাপ্টার
