@@ -18,6 +18,7 @@
 | Autopilot ও Master Analysis | স্বয়ংক্রিয় স্ক্যানার, একটি সিম্বলের পূর্ণ বিশ্লেষণ |
 | **ATB SMC Sequence Scanner** | অল্টকয়েনে Sweep → MSS → OB Retest → কনফার্মেশন সংকেত (নিচে বিস্তারিত) |
 | **CRT Signal** | ৪ ঘণ্টার Candle Range Theory সেটআপ ও ১৫ মিনিটের কনফার্মেশন (নিচে বিস্তারিত) |
+| **Pump Scanner** | ১৫ মিনিটের ভলিউম স্পাইক ও ব্রেকআউট (নিচে বিস্তারিত) |
 | ব্যাকটেস্ট | অ্যাপের ভেতরের Backtest Engine + আলাদা ATB ব্যাকটেস্ট পেজ (`atb-backtest.html`) |
 | জার্নাল ও ডিসিপ্লিন | ট্রেডিং জার্নাল, Trading Discipline, Backup ও Restore |
 | Smart Alerts | মূল্য ও সংকেত ট্রিগার, ট্রিগার ইতিহাস |
@@ -50,6 +51,20 @@
 
 **Telegram:** Supabase Edge Function `crt-alerts` প্রতি ১৫ মিনিটে স্ক্যান করে শুধু কনফার্ম সংকেত পাঠায় (এর সোর্স এখনো এই রিপোতে নেই)।
 
+## Pump Scanner (১৫ মিনিট)
+
+হঠাৎ শুরু হওয়া অস্বাভাবিক মুভ ধরে। শুধু LONG। এটি ভবিষ্যদ্বাণী নয়, এবং এখনো ব্যাকটেস্ট করা হয়নি।
+
+- ২৪ ঘণ্টায় কমপক্ষে $৫M লেনদেন হওয়া USDT perpetual কয়েন।
+- শেষ বন্ধ ক্যান্ডেলের ভলিউম আগের ২০টির গড়ের ৩ গুণ বা বেশি।
+- ক্যান্ডেলে দাম ২-৫% ওপরে, আর আগের ২০ ক্যান্ডেলের হাই ভেঙে ক্লোজ।
+- Entry = ক্লোজ, SL = ক্যান্ডেলের লো থেকে ০.২% নিচে (দূরত্ব ৬%-এর বেশি হলে বাদ)।
+- TP1 = ১.৫R, TP2 = ২.৫R।
+
+**প্যানেল (Signals → Pump Scanner):** Scan, Auto (৫ মিনিট পরপর), মূল চার্ট ও Send to Trade Panel (TP2 সহ)। কোনো অর্ডার নিজে থেকে যায় না। সোর্স `pump-panel.js`।
+
+**Telegram:** Supabase Edge Function `pump-alerts` প্রতি ১৫ মিনিটে স্ক্যান করে। একই কয়েনে ৪ ঘণ্টা কুলডাউন (এর সোর্স এই রিপোতে নেই)।
+
 ## Telegram অ্যালার্ট
 
 - **সার্ভার স্ক্যান (সাইট বন্ধ থাকলেও):** Supabase Edge Function `atb-alerts` প্রতি ৩ মিনিটে pg_cron দিয়ে একই ATB ইঞ্জিন চালায়। সোর্স রিপোর মূল ফোল্ডারের `index.ts` ও `atb_engine.js`-এ, cron SQL `atb-cron.sql`-এ (এগুলো সাইট লোড করে না)।
@@ -71,6 +86,7 @@ index.html, app.js, i18n.js, sw.js, manifest.webmanifest   অ্যাপ শ�
 analysis.js, analysis.worker.js, strategies.js              ইন্ডিকেটর ও বিশ্লেষণ (ওয়ার্কারে চলে)
 backtest.js, marketdata.js, position-overlay.js             ব্যাকটেস্ট, মার্কেট ডেটা, পজিশন ওভারলে
 crt-panel.js                                                CRT Signal প্যানেল
+pump-panel.js                                               Pump Scanner প্যানেল
 supabase.js                                                 Supabase ক্লায়েন্ট (লগইন ও ফাংশন কল)
 atb-analysis.js, scanner.js, ctb-ui.js, atb.css             ATB ইঞ্জিন, স্ক্যানার ও UI
 config.js, binance.js, bybit.js, marketAdapter.js, ctb-http.js   ATB কনফিগ ও এক্সচেঞ্জ অ্যাডাপ্টার
