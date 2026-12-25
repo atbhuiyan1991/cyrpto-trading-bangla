@@ -171,6 +171,7 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 <button class="nav" data-target="autopilot" data-ws="signals"><span>🤖 Autopilot Scanner</span> <span class="badge">New</span></button>
 <button class="nav" data-target="atb-scanner" data-ws="signals"><span>🛰 SMC Sequence Scanner</span> <span class="badge">Alts</span></button>
 <button class="nav" data-target="crt-panel" data-ws="signals"><span>📐 CRT Signal</span> <span class="badge">4h+15m</span></button>
+<button class="nav" data-target="pump-panel" data-ws="signals"><span>🚀 Pump Scanner</span> <span class="badge">15m</span></button>
 <button class="nav" data-target="chart-section" data-ws="analysis"><span>▥ Chart Section</span></button>
 <button class="nav" data-target="ema-panel-section" data-ws="analysis"><span>📈 EMA Trend Panel</span></button>
 <button class="nav" data-target="mtf-confluence" data-ws="analysis"><span>🌐 Multi-TF Confluence</span></button>
@@ -484,6 +485,12 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
   <h3>কনফার্মেশনের অপেক্ষায়</h3><div id="crt-watch" style="display:flex;flex-wrap:wrap;gap:8px"></div>
   <p><small>শিক্ষামূলক সংকেত, আর্থিক পরামর্শ নয়।</small></p>
 </section>
+<section id="pump-panel" data-ws="signals" class="panel">
+  <h2>🚀 Pump Scanner (15m)</h2>
+  <p><select id="pump-ex"><option value="binance">Binance</option><option value="bybit">Bybit</option><option value="both">Both (Binance + Bybit)</option></select> <button id="pump-scan" type="button">স্ক্যান</button> <button id="pump-auto" type="button">Auto: OFF</button> <small id="pump-status"></small></p>
+  <div id="pump-list" style="display:flex;flex-wrap:wrap;gap:8px"></div>
+  <p><small id="pump-note"></small></p>
+</section>
 <section id="backtest" data-ws="lab" class="panel">
 <div class="section-head"><h2>📊 Backtest Engine</h2><span class="badge">Signal Engine v1</span></div>
 <div class="form-grid">
@@ -645,6 +652,7 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 <script src="ctb-ui.js" defer></script>
 <script src="exit-ui.js" defer></script>
 <script src="crt-panel.js" defer></script>
+<script src="pump-panel.js" defer></script>
 <script src="about-lang.js" defer></script>
 </body>
 </html>
