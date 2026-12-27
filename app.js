@@ -1685,9 +1685,10 @@ function wipeLocal(){   // লগআউট বা অন্য ইউজার�
 }
 function setupAuth(){
   const hookAuth=()=>{
+  window.ctbSb=sb; window.dispatchEvent(new Event('ctb-sb'));
   sb.auth.onAuthStateChange((ev,session)=>{
     if(ev==='TOKEN_REFRESHED') return;
-    if(ev==='PASSWORD_RECOVERY') setTimeout(async()=>{ const p=prompt('নতুন পাসওয়ার্ড (৬+):'); if(p&&p.length>=6){ const {error}=await sb.auth.updateUser({password:p}); alert(error?'ব্যর্থ: '+error.message:'পাসওয়ার্ড বদলানো হয়েছে।'); } },100);
+    if(ev==='PASSWORD_RECOVERY'){ window.ctbRecovery=true; if(window.CTBMfa) window.CTBMfa.recover(); }
     setTimeout(()=>onUser(session&&session.user),0);
   });
   };
