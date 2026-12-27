@@ -6,7 +6,8 @@
 //  - Version skew: only analysis.js/worker were network-first while app.js/backtest.js/index.html were
 //    stale-while-revalidate, so a new analysis.js could run with an old app.js. All code is network-first now.
 //  - Background cache writes are wrapped in waitUntil so the browser cannot kill them half-way.
-const CACHE = 'ctb-v29';
+// No version bump needed: code is always revalidated with the server (network-first), the cache is only for offline use.
+const CACHE = 'ctb-app';
 const SHELL = [
   './',
   './index.html',
@@ -59,7 +60,7 @@ self.addEventListener('activate', e => {
   );
 });
 
-const isCode = (req, url) => req.mode === 'navigate' || /\.(?:js|html)$/.test(url.pathname) || url.pathname.endsWith('/');
+const isCode = (req, url) => req.mode === 'navigate' || /\.(?:js|html|css|webmanifest)$/.test(url.pathname) || url.pathname.endsWith('/');
 
 self.addEventListener('fetch', e => {
   const req = e.request;
@@ -73,7 +74,7 @@ self.addEventListener('fetch', e => {
   if (isCode(req, url)) {
     const key = req.mode === 'navigate' ? './index.html' : req;
     e.respondWith(
-      fetch(req).then(r => {
+      fetch(req, { cache: 'no-cache' }).then(r => {   // skip the 10-minute HTTP cache of GitHub Pages
         if (r.ok && r.type === 'basic') {
           const clone = r.clone();
           e.waitUntil(caches.open(CACHE).then(c => c.put(key, clone)));
@@ -88,7 +89,7 @@ self.addEventListener('fetch', e => {
   e.respondWith(
     caches.open(CACHE).then(async c => {
       const cached = await c.match(req);
-      const fresh = fetch(req)
+      const fresh = fetch(req, { cache: 'no-cache' })
         .then(r => { if (r.ok && r.type === 'basic') { const clone = r.clone(); e.waitUntil(c.put(req, clone)); } return r; })
         .catch(() => null);
       return cached || (await fresh) || Response.error();
