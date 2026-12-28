@@ -19,7 +19,7 @@
 | **ATB SMC Sequence Scanner** | অল্টকয়েনে Sweep → MSS → OB Retest → কনফার্মেশন সংকেত (নিচে বিস্তারিত) |
 | **CRT Signal** | ৪ ঘণ্টার Candle Range Theory সেটআপ ও ১৫ মিনিটের কনফার্মেশন (নিচে বিস্তারিত) |
 | **Pump Scanner** | ১৫ মিনিটের ভলিউম স্পাইক ও ব্রেকআউট (নিচে বিস্তারিত) |
-| ব্যাকটেস্ট | অ্যাপের ভেতরের Backtest Engine + আলাদা ATB ব্যাকটেস্ট পেজ (`atb-backtest.html`) |
+| ব্যাকটেস্ট | অ্যাপের ভেতরের Backtest Engine |
 | জার্নাল ও ডিসিপ্লিন | ট্রেডিং জার্নাল, Trading Discipline, Backup ও Restore |
 | Smart Alerts | মূল্য ও সংকেত ট্রিগার, ট্রিগার ইতিহাস |
 | Dynamic Exit | খোলা পজিশনের এক্সিট স্ট্যাটাস (Current R, Break-even, আংশিক মুনাফা, Trailing, Reversal, জার্নাল) ও অটো-এক্সিট সুইচ |
@@ -67,7 +67,7 @@
 
 ## Telegram অ্যালার্ট
 
-- **সার্ভার স্ক্যান (সাইট বন্ধ থাকলেও):** Supabase Edge Function `atb-alerts` প্রতি ৩ মিনিটে pg_cron দিয়ে একই ATB ইঞ্জিন চালায়। সোর্স রিপোর মূল ফোল্ডারের `index.ts` ও `atb_engine.js`-এ, cron SQL `atb-cron.sql`-এ (এগুলো সাইট লোড করে না)।
+- **সার্ভার স্ক্যান (সাইট বন্ধ থাকলেও):** Supabase Edge Function `atb-alerts` প্রতি ৩ মিনিটে pg_cron দিয়ে একই ATB ইঞ্জিন চালায়। সোর্স রিপোর মূল ফোল্ডারের `index.ts` ও `atb_engine.js`-এ (এগুলো সাইট লোড করে না); pg_cron জবের নাম `atb-server-scan`।
 - **ব্রাউজার (সাইট খোলা থাকলে):** ATB স্ক্রিনে "Send to Telegram" টিক দিলে সংকেত `alerts` ফাংশনের `atb_notify` অ্যাকশনে যায়।
 - দুটোই `notify_log` দেখে ডুপ্লিকেট বাদ দেয় (একই সিম্বল ও দিক ৪৫ মিনিটে একবার)।
 - আগে সেটিংসে Telegram লিংক যাচাই করতে হবে। প্রয়োজনীয় সিক্রেট: `TELEGRAM_BOT_TOKEN`, `CRON_SECRET`।
@@ -95,8 +95,7 @@ pump-panel.js                                               Pump Scanner প্�
 supabase.js                                                 Supabase ক্লায়েন্ট (লগইন ও ফাংশন কল)
 atb-analysis.js, scanner.js, ctb-ui.js, atb.css             ATB ইঞ্জিন, স্ক্যানার ও UI
 config.js, binance.js, bybit.js, marketAdapter.js, ctb-http.js   ATB কনফিগ ও এক্সচেঞ্জ অ্যাডাপ্টার
-atb-backtest.html                                           আলাদা ATB ব্যাকটেস্ট পেজ (স্বয়ংসম্পূর্ণ)
-index.ts, atb_engine.js, atb-cron.sql                       সার্ভার-সাইড ATB অ্যালার্ট ফাংশনের সোর্স (সাইট লোড করে না)
+index.ts, atb_engine.js                                     সার্ভার-সাইড ATB অ্যালার্ট ফাংশনের সোর্স (সাইট লোড করে না)
 exit-ui.js                                                   Dynamic Exit স্ট্যাটাস প্যানেল
 mfa-ui.js                                                    দুই-ধাপ যাচাই (2FA)
 ```
@@ -116,7 +115,7 @@ Service Worker শুধু `localhost` বা HTTPS-এ কাজ করে।
 
 1. ফাইল commit করে Pages শাখায় push করুন।
 2. `sw.js` বদলাতে হয় না। অনলাইনে থাকলে সবসময় নতুন কোড নামে, ক্যাশ শুধু অফলাইনের জন্য।
-3. Edge Function ডিপ্লয় আলাদা: Supabase প্রজেক্টে `index.ts` + `atb_engine.js` ফাংশন `atb-alerts` হিসেবে ডিপ্লয় করে `atb-cron.sql` চালান।
+3. Edge Function ডিপ্লয় আলাদা: Supabase প্রজেক্টে `index.ts` + `atb_engine.js` ফাংশন `atb-alerts` হিসেবে ডিপ্লয় করুন। নতুন প্রজেক্টে হলে প্রতি ৩ মিনিটের একটি pg_cron জবও (`atb-server-scan`) বসাতে হবে।
 
 ## লাইসেন্স ও ক্রেডিট
 
