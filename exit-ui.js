@@ -8,7 +8,7 @@
   var SB = 'https://yswbiogwhklhfrkeatpp.supabase.co';
   var KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inlzd2Jpb2d3aGtsaGZya2VhdHBwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzMjAyNTQsImV4cCI6MjEwODg5NjI1NH0.ZH3zfylWWLAIcwPOciIbObbchf38bD-cTmc3v2Dv8Go'; // public anon key (same as the site)
   var REF_KEY = 'sb-yswbiogwhklhfrkeatpp-auth-token'; // supabase-js default storage key (the site sets no custom storageKey)
-  var POLL_MS = 15000, root = null, shownLang = '', last = { rows: [], closed: [], events: [], settings: null, adopt: [], marks: {}, err: '' };
+  var POLL_MS = 15000, root = null, shownLang = '', last = { rows: [], closed: [], events: [], settings: null, adopt: [], trail: null, marks: {}, err: '' };
 
   var I = {
     bn: { title: 'Dynamic Exit — স্ট্যাটাস', adopt: ' এক্সচেঞ্জে খোলা ট্রেডও সামলাবে (শুধু Bybit)', adoptAsk: 'Bybit-এ সরাসরি খোলা ট্রেডেও SL সরানো ও ৫০% ক্লোজ হবে (dry-run ছাড়া)। SL থাকা আর লাভ +1R-এর কম হতে হবে। চালু করবেন?', login: 'অটো-এক্সিট দেখতে আগে লগইন করুন।', unknown: 'ম্যানেজারের অবস্থা আনা যায়নি', mOff: 'ম্যানেজার: বন্ধ (গ্লোবাল সুইচ)', mDry: 'ম্যানেজার: চালু (শুধু পরীক্ষামূলক Dry-run, কিছু সরায় না)', mOn: 'ম্যানেজার: চালু', uOn: 'আপনার অটো-এক্সিট: চালু', uOff: 'আপনার অটো-এক্সিট: বন্ধ', lastWork: 'শেষ কাজ',
@@ -66,6 +66,31 @@
     };
     reset.onclick = function () { send({ be_r: null, partial_r: null, partial_pct: null, trail_r: null }); };
     box.appendChild(save); box.appendChild(reset); box.appendChild(el('span', 'xu-msg', lvMsg));
+    return box;
+  }
+  // ---- admin only: trailing on/off + distance (RLS returns this row to admins only) ----
+  var trDraft = null, trMsg = '';
+  var TR = {
+    bn: { head: 'Trailing সেটিং (অ্যাডমিন)', on: ' Trailing চালু', dist: 'দূরত্ব (× ATR, 0.5–2)', save: 'সেভ', bad: '0.5 থেকে 2 এর মধ্যে দিন।', ask: 'এটা সব ইউজারের Demo ও Live পজিশনে প্রযোজ্য হবে। একবার সরে যাওয়া SL আর পিছাবে না। সেভ করবেন?' },
+    en: { head: 'Trailing settings (admin)', on: ' Trailing on', dist: 'Distance (× ATR, 0.5–2)', save: 'Save', bad: 'Enter a value from 0.5 to 2.', ask: 'This applies to every user, Demo and Live. A stop that has moved will not move back. Save?' } };
+  function trailBox() {
+    var t = TR[lang()], box = el('div', 'xu-lv'), cur = trDraft || { on: !!last.trail.trailing_enabled, mult: last.trail.trail_atr_mult === null ? 2 : Number(last.trail.trail_atr_mult) };
+    var onLab = el('label'), on = el('input'), lab = el('label', '', t.dist + ' '), i = el('input'), save = el('button', '', t.save);
+    on.type = 'checkbox'; on.checked = cur.on; onLab.appendChild(on); onLab.appendChild(document.createTextNode(t.on));
+    i.type = 'number'; i.step = '0.1'; i.min = 0.5; i.max = 2; i.value = cur.mult; lab.appendChild(i);
+    on.onchange = i.oninput = function () { trDraft = { on: on.checked, mult: i.value }; };
+    save.type = 'button';
+    save.onclick = function () {
+      var m = Number(i.value);
+      if (!(m >= 0.5 && m <= 2)) { trMsg = t.bad; render(); return; }
+      if (!window.confirm(t.ask)) return;
+      var body = { action: 'admin_config_set', trailing_enabled: on.checked, trail_atr_mult: m };
+      trMsg = T().saving; render();
+      api('/functions/v1/exit-manager', { method: 'POST', body: JSON.stringify(body) })
+        .then(function (j) { if (j && j.error) throw new Error(j.error); trDraft = null; trMsg = T().saved; return refresh(); })
+        .catch(function (e) { trMsg = T().failed + e.message; render(); });
+    };
+    box.appendChild(el('b', '', t.head)); box.appendChild(onLab); box.appendChild(lab); box.appendChild(save); box.appendChild(el('span', 'xu-msg', trMsg));
     return box;
   }
   function lang() { try { return localStorage.getItem('ctb-lang') === 'en' ? 'en' : 'bn'; } catch (e) { return 'bn'; } }
@@ -161,6 +186,7 @@
     if (!token()) { root.appendChild(el('div', 'xu-empty', x.login)); return; }
     root.appendChild(health()); root.appendChild(settingsBox());
     if (last.settings && last.settings.levels_supported) root.appendChild(levelsBox());
+    if (last.trail) root.appendChild(trailBox());
     if (last.err) root.appendChild(el('div', 'xu-err', last.err));
     if (!last.rows.length) root.appendChild(el('div', 'xu-empty', x.noPos));
     last.rows.forEach(function (p) { root.appendChild(card(p)); });
@@ -183,14 +209,15 @@
   }
   function refresh() {
     if (!root) return Promise.resolve();
-    if (!token()) { last.err = ''; render(); return Promise.resolve(); }
+    if (!token()) { last.err = ''; last.trail = null; trDraft = null; trMsg = ''; render(); return Promise.resolve(); }
     return Promise.all([
       api('/rest/v1/position_state?status=eq.open&select=*&order=opened_at.desc&limit=20'),
       api('/rest/v1/position_state?status=eq.closed&select=symbol,side,closed_reason,closed_at&order=closed_at.desc&limit=5'),
       api('/rest/v1/position_events?select=ts,symbol,event,ok,dry_run,detail&order=ts.desc&limit=15'),
       api('/functions/v1/exit-manager', { method: 'POST', body: JSON.stringify({ action: 'settings_get' }) }).catch(function () { return null; }),
-      api('/functions/v1/exit-adopt', { method: 'POST', body: JSON.stringify({ action: 'get' }) }).catch(function () { return null; })
-    ]).then(function (a) { last.rows = a[0]; last.closed = a[1]; last.events = a[2]; last.settings = a[3] && !a[3].error ? a[3] : last.settings; last.adopt = a[4] && a[4].rows ? a[4].rows : last.adopt; last.err = ''; return marks(a[0]); })
+      api('/functions/v1/exit-adopt', { method: 'POST', body: JSON.stringify({ action: 'get' }) }).catch(function () { return null; }),
+      api('/rest/v1/exit_config?id=eq.1&select=trailing_enabled,trail_atr_mult').catch(function () { return null; })
+    ]).then(function (a) { last.rows = a[0]; last.closed = a[1]; last.events = a[2]; last.settings = a[3] && !a[3].error ? a[3] : last.settings; last.adopt = a[4] && a[4].rows ? a[4].rows : last.adopt; last.trail = a[5] ? a[5][0] || null : last.trail; last.err = ''; return marks(a[0]); })
       .catch(function (e) { last.err = e.message === 'login' ? '' : T().loadErr + ' (' + e.message + ')'; }).then(render);
   }
   function css() {
