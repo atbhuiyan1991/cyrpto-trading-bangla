@@ -264,7 +264,7 @@ function fireAlert(a,detail){
   try{ localStorage.setItem('ctb-alertlog',JSON.stringify(alertLog)); }catch(e){}
   persist(); renderAlerts(); try{ renderDashSummary(); }catch(e){}
 }
-function checkAlerts(t){
+function checkAlerts(t){ if(!window.atbAllowed) return;
   if(!alerts.length) return; alerts.forEach(normAlert);
   alerts.forEach(a=>{
     if(!a.enabled||a.triggered||a.symbol!==t.symbol||(a.ex||'binance')!==EX) return;
@@ -272,7 +272,7 @@ function checkAlerts(t){
     else if(a.type==='change'&&Number.isFinite(t.change)&&((a.condition==='above'&&t.change>=a.value)||(a.condition==='below'&&t.change<=a.value))) fireAlert(a,fmtPct(t.change));
   });
 }
-async function checkIndicatorAlerts(){
+async function checkIndicatorAlerts(){ if(!window.atbAllowed) return;
   alerts.forEach(normAlert);
   const T=['rsi','ema','smc','fib'], act=alerts.filter(a=>a.enabled&&!a.triggered&&T.includes(a.type)); if(!act.length) return;
   const groups=new Map(); act.forEach(a=>{ const k=(a.ex||'binance')+'|'+a.symbol+'|'+(a.tf||'15m'); if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(a); });
@@ -1582,8 +1582,23 @@ function setupBalanceWarn(){
   $('calc-side').addEventListener('change',renderCalcWarnings);
 }
 const ACCESS_TXT={none:'ট্রেডিং ব্যবহার করতে অ্যাডমিনের অনুমোদন লাগবে। নিচের বাটনে অনুরোধ পাঠান।',pending:'আপনার অনুরোধ অ্যাডমিনের কাছে আছে। অনুমোদনের অপেক্ষা করুন (পেজ নিজে থেকে আপডেট হবে)।',rejected:'আপনার অনুরোধ বাতিল হয়েছে। অ্যাডমিনের সাথে যোগাযোগ করুন।'};
+// অনুমোদন ছাড়া ইউজারের জন্য অটো সিস্টেম ও অ্যাডভান্সড টুল লক
+const ATB_LOCKED=['autopilot','atb-scanner','crt-panel','pump-panel','ema-panel-section','mtf-confluence','smc-smart','fib-tools','funding-oi','ai-analysis','backtest','alerts','tg-notify'];
+function atbLock(ok){
+  if(window.atbAllowed===true&&!ok){ window.atbAllowed=false; location.reload(); return; }   // চলমান স্ক্যানার থামাতে
+  window.atbAllowed=ok;
+  let st=document.getElementById('atb-lock-style');
+  if(!st){ st=document.createElement('style'); st.id='atb-lock-style'; document.head.appendChild(st); }
+  st.textContent=ok?'#atb-lock-note{display:none}':ATB_LOCKED.map(id=>'#'+id+',.nav[data-target="'+id+'"]').join(',')+'{display:none!important}';
+  const main=document.querySelector('.main');
+  if(main&&!document.getElementById('atb-lock-note')){ const n=document.createElement('div'); n.id='atb-lock-note'; n.className='notice';
+    n.textContent='🔒 স্ক্যানার, অটো সিস্টেম, অ্যালার্ট ও অ্যাডভান্সড টুল অ্যাডমিনের অনুমোদনের পরে খুলবে। লগইন করে Settings থেকে অনুরোধ পাঠান।'; main.prepend(n); }
+}
+atbLock(false);
+
 function renderAccess(){
   const a=access, p=$('access-panel');
+  atbLock(!!(user&&a&&(a.canTrade||a.admin)));
   if(!user||!a){ p.style.display='none'; $('nav-admin').style.display='none'; $('admin-panel').style.display='none'; showTrade(false); renderWsChips(); return; }
   showTrade(!!a.canTrade);
   $('nav-admin').style.display=a.admin?'flex':'none'; $('admin-panel').style.display=a.admin?'':'none';
