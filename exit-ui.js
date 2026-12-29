@@ -14,8 +14,8 @@
     bn: { title: 'Dynamic Exit — স্ট্যাটাস', adopt: ' এক্সচেঞ্জে খোলা ট্রেডও সামলাবে (শুধু Bybit)', adoptAsk: 'Bybit-এ সরাসরি খোলা ট্রেডেও SL সরানো ও ৫০% ক্লোজ হবে (dry-run ছাড়া)। SL থাকা আর লাভ +1R-এর কম হতে হবে। চালু করবেন?', login: 'অটো-এক্সিট দেখতে আগে লগইন করুন।', unknown: 'ম্যানেজারের অবস্থা আনা যায়নি', mOff: 'ম্যানেজার: বন্ধ (গ্লোবাল সুইচ)', mDry: 'ম্যানেজার: চালু (শুধু পরীক্ষামূলক Dry-run, কিছু সরায় না)', mOn: 'ম্যানেজার: চালু', uOn: 'আপনার অটো-এক্সিট: চালু', uOff: 'আপনার অটো-এক্সিট: বন্ধ', lastWork: 'শেষ কাজ',
       exch: 'এক্সচেঞ্জ', auto: ' অটো-এক্সিট চালু (BE → ৫০% → ট্রেইলিং)', liveNote: 'Live Auto-Exit আসল পজিশনের Stop Loss সরায় ও আংশিক ক্লোজ করে। নিচের বাড়তি অপশন চালু না করলে শুধু এই সাইটের অর্ডার দেখে।', saving: 'সংরক্ষণ হচ্ছে…', saved: 'সংরক্ষিত', failed: 'ব্যর্থ: ', needLogin: 'আগে লগইন করুন',
       noPos: 'কোনো খোলা পজিশনের এক্সিট স্টেট নেই। (নতুন অর্ডারের পর এখানে দেখা যাবে।)', recent: 'সাম্প্রতিক বন্ধ পজিশন', journal: 'Exit জার্নাল (কারণসহ)', loadErr: 'তথ্য আনা যায়নি', noPrice: '— (মূল্য আনা যায়নি)',
-      kCur: 'Current R', kStage: 'Exit Stage', kEntry: 'Entry (fill) / মূল SL / R', kLev: 'লেভেল (BE · +1R · +1.5R · +2R)', kBE: 'Break Even', kPT: 'Partial Profit', kTr: 'Trailing SL', kSL: 'এক্সচেঞ্জে SL (শেষ যাচাইকৃত)', kRv: 'Strong Reversal', kQty: 'অবশিষ্ট পরিমাণ', kAct: 'শেষ Exit Action', kHealth: 'Exit Manager Health', trOff: '— (বন্ধ বা +2R-এর অপেক্ষা)',
-      s_err: 'ত্রুটি — ম্যানেজার থেমেছে', s_rev: 'Strong Reversal Exit চলছে', s3: 'Stage 3 — Trailing সক্রিয়', s2: 'Stage 2 — আংশিক মুনাফা নেওয়া হয়েছে', s1: 'Stage 1 — Break-even সম্পন্ন', s0: 'Stage 0 — +1R-এর অপেক্ষা',
+      kCur: 'Current R', kStage: 'Exit Stage', kEntry: 'Entry (fill) / মূল SL / R', kLev: 'লেভেল (BE · +1R · +1.5R · +2R)', kBE: 'Break Even', kPT: 'Partial Profit', kTr: 'Trailing SL', kSL: 'এক্সচেঞ্জে SL (শেষ যাচাইকৃত)', kRv: 'Strong Reversal', kQty: 'অবশিষ্ট পরিমাণ', kAct: 'শেষ Exit Action', kHealth: 'Exit Manager Health', trOff: '— (বন্ধ বা অপেক্ষায়)',
+      s_err: 'ত্রুটি — ম্যানেজার থেমেছে', s_rev: 'Strong Reversal Exit চলছে', s3: 'Stage 3 — Trailing সক্রিয়', s2: 'Stage 2 — আংশিক মুনাফা নেওয়া হয়েছে', s1: 'Stage 1 — Break-even সম্পন্ন', s0: 'Stage 0 — Break-even লেভেলের অপেক্ষা',
       be: { none: 'অপেক্ষায়', pending: 'চলছে (যাচাই বাকি)', done: 'সম্পন্ন (এক্সচেঞ্জে যাচাইকৃত)', failed: 'ব্যর্থ — মূল SL অক্ষত' },
       pt: { none: 'অপেক্ষায়', pending: 'চলছে (যাচাই বাকি)', done: 'সম্পন্ন', skipped_min_qty: 'বাদ — এক্সচেঞ্জের ন্যূনতম পরিমাণ', failed: 'ব্যর্থ' },
       rv: { none: 'বন্ধ/অপেক্ষায়', watching: 'পর্যবেক্ষণ', triggered: 'ট্রিগার — ক্লোজ চলছে', closed: 'ক্লোজ সম্পন্ন', failed: 'ক্লোজ ব্যর্থ' },
@@ -23,12 +23,51 @@
     en: { title: 'Dynamic Exit — Status', adopt: ' Also manage trades opened on the exchange (Bybit only)', adoptAsk: 'Trades opened directly on Bybit will also get SL moves and a 50% close (no dry-run). They need a stop-loss and profit below +1R. Turn on?', login: 'Log in to see Auto-Exit.', unknown: 'Manager status unavailable', mOff: 'Manager: OFF (global switch)', mDry: 'Manager: ON (Dry-run only, moves nothing)', mOn: 'Manager: ON', uOn: 'Your Auto-Exit: ON', uOff: 'Your Auto-Exit: OFF', lastWork: 'Last action',
       exch: 'Exchange', auto: ' Auto-Exit on (BE → 50% → trailing)', liveNote: 'Live Auto-Exit moves stop-losses and closes part of real positions. It only manages orders from this site unless the extra option below is on.', saving: 'Saving…', saved: 'Saved', failed: 'Failed: ', needLogin: 'Log in first',
       noPos: 'No open position has exit state yet. (It appears here after a new order.)', recent: 'Recently closed positions', journal: 'Exit journal (with reasons)', loadErr: 'Could not load data', noPrice: '— (price unavailable)',
-      kCur: 'Current R', kStage: 'Exit stage', kEntry: 'Entry (fill) / original SL / R', kLev: 'Levels (BE · +1R · +1.5R · +2R)', kBE: 'Break-even', kPT: 'Partial profit', kTr: 'Trailing SL', kSL: 'SL on exchange (last verified)', kRv: 'Strong reversal', kQty: 'Remaining quantity', kAct: 'Last exit action', kHealth: 'Exit manager health', trOff: '— (off, or waiting for +2R)',
-      s_err: 'Error — manager stopped', s_rev: 'Strong-reversal exit in progress', s3: 'Stage 3 — Trailing active', s2: 'Stage 2 — partial profit taken', s1: 'Stage 1 — Break-even done', s0: 'Stage 0 — waiting for +1R',
+      kCur: 'Current R', kStage: 'Exit stage', kEntry: 'Entry (fill) / original SL / R', kLev: 'Levels (BE · +1R · +1.5R · +2R)', kBE: 'Break-even', kPT: 'Partial profit', kTr: 'Trailing SL', kSL: 'SL on exchange (last verified)', kRv: 'Strong reversal', kQty: 'Remaining quantity', kAct: 'Last exit action', kHealth: 'Exit manager health', trOff: '— (off, or waiting)',
+      s_err: 'Error — manager stopped', s_rev: 'Strong-reversal exit in progress', s3: 'Stage 3 — Trailing active', s2: 'Stage 2 — partial profit taken', s1: 'Stage 1 — Break-even done', s0: 'Stage 0 — waiting for break-even level',
       be: { none: 'waiting', pending: 'in progress (not yet verified)', done: 'done (verified on the exchange)', failed: 'failed — original SL kept' },
       pt: { none: 'waiting', pending: 'in progress (not yet verified)', done: 'done', skipped_min_qty: 'skipped — exchange minimum quantity', failed: 'failed' },
       rv: { none: 'off / waiting', watching: 'watching', triggered: 'triggered — closing', closed: 'closed', failed: 'close failed' },
       ago: ['s ago', 'min ago', 'h ago', 'd ago'], dry: '[Dry-run] ' } };
+  // ---- per-user exit levels (shown only when the server reports levels_supported) ----
+  var DEF = { be_r: 1, partial_r: 1.5, partial_pct: 50, trail_r: 2 };
+  var LIM = { be_r: [0.2, 5], partial_r: [0.3, 10], partial_pct: [10, 90], trail_r: [0.5, 20] };
+  var sel = { ex: 'bybit', env: 'demo' }, draft = {}, lvMsg = '';
+  var LT = {
+    bn: { head: 'আপনার এক্সিট লেভেল', be_r: 'Break-even (R)', partial_r: 'আংশিক ক্লোজ (R)', partial_pct: 'ক্লোজ %', trail_r: 'Trailing শুরু (R)', save: 'সেভ', reset: 'ডিফল্টে ফেরত', range: 'সীমার বাইরে: ', order: 'Break-even আংশিক ক্লোজের চেয়ে বড় হতে পারবে না।', ask: 'নতুন ভ্যালু খোলা পজিশনেও সাথে সাথে প্রযোজ্য হবে; SL সরতে বা আংশিক ক্লোজ হতে পারে। সেভ করবেন?' },
+    en: { head: 'Your exit levels', be_r: 'Break-even (R)', partial_r: 'Partial close (R)', partial_pct: 'Close %', trail_r: 'Trailing starts (R)', save: 'Save', reset: 'Reset to default', range: 'Out of range: ', order: 'Break-even cannot be above the partial close level.', ask: 'New values apply to open positions immediately; the stop may move or part may close. Save?' } };
+  function lv(ex, env) {
+    var r = (last.settings ? last.settings.rows : []).filter(function (q) { return q.ex === ex && q.env === env; })[0] || {}, o = {};
+    Object.keys(DEF).forEach(function (k) { o[k] = r[k] === null || r[k] === undefined ? DEF[k] : Number(r[k]); });
+    return o;
+  }
+  function levelsBox() {
+    var t = LT[lang()], box = el('div', 'xu-lv'), key = sel.ex + ':' + sel.env, cur = draft[key] || lv(sel.ex, sel.env), inputs = {};
+    box.appendChild(el('b', '', t.head + ' (' + sel.ex + '/' + sel.env + ')'));
+    Object.keys(DEF).forEach(function (k) {
+      var lab = el('label', '', t[k] + ' '), i = el('input'); i.type = 'number'; i.step = k === 'partial_pct' ? '5' : '0.1'; i.min = LIM[k][0]; i.max = LIM[k][1]; i.value = cur[k];
+      i.oninput = function () { var d = draft[key] || lv(sel.ex, sel.env); d[k] = i.value; draft[key] = d; };
+      inputs[k] = i; lab.appendChild(i); box.appendChild(lab);
+    });
+    function send(vals) {
+      if (!window.confirm(t.ask)) return;
+      var body = Object.assign({ action: 'levels_set', ex: sel.ex, env: sel.env }, vals);
+      lvMsg = T().saving; render();
+      api('/functions/v1/exit-manager', { method: 'POST', body: JSON.stringify(body) })
+        .then(function (j) { if (j && j.error) throw new Error(j.error); delete draft[key]; lvMsg = T().saved; return refresh(); })
+        .catch(function (e) { lvMsg = T().failed + e.message; render(); });
+    }
+    var save = el('button', '', t.save), reset = el('button', '', t.reset); save.type = reset.type = 'button';
+    save.onclick = function () {
+      var v = {}, bad = Object.keys(DEF).filter(function (k) { v[k] = Number(inputs[k].value); return !(v[k] >= LIM[k][0] && v[k] <= LIM[k][1]); });
+      if (bad.length) { lvMsg = t.range + bad.map(function (k) { return t[k] + ' ' + LIM[k].join('–'); }).join(', '); render(); return; }
+      if (v.be_r > v.partial_r) { lvMsg = t.order; render(); return; }
+      send(v);
+    };
+    reset.onclick = function () { send({ be_r: null, partial_r: null, partial_pct: null, trail_r: null }); };
+    box.appendChild(save); box.appendChild(reset); box.appendChild(el('span', 'xu-msg', lvMsg));
+    return box;
+  }
   function lang() { try { return localStorage.getItem('ctb-lang') === 'en' ? 'en' : 'bn'; } catch (e) { return 'bn'; } }
   var T = function () { return I[lang()]; };
 
@@ -54,7 +93,7 @@
 
   // ---- pure helpers (same maths as the server: R = |fill - original SL|) ----
   function dir(side) { return side === 'LONG' ? 1 : -1; }
-  function levels(p) { var f = num(p.fill_price), R = num(p.initial_risk), d = dir(p.side); return { r1: f + d * R, r15: f + d * 1.5 * R, r2: f + d * 2 * R }; }
+  function levels(p) { var f = num(p.fill_price), R = num(p.initial_risk), d = dir(p.side); var v = lv(p.ex, p.env); return { r1: f + d * v.be_r * R, r15: f + d * v.partial_r * R, r2: f + d * v.trail_r * R }; }
   function currentR(p, mark) { return Number.isFinite(mark) ? ((mark - num(p.fill_price)) * dir(p.side)) / num(p.initial_risk) : NaN; }
   function stage(p) {
     var x = T();
@@ -91,7 +130,7 @@
         .then(function () { cb2.disabled = false; });
     };
     function sync() { sync2(); var r = (last.settings ? last.settings.rows : []).filter(function (q) { return q.ex === ex.value && q.env === env.value; })[0]; cb.checked = !!(r && r.enabled); }
-    ex.onchange = env.onchange = sync; sync();
+    ex.value = sel.ex; env.value = sel.env; ex.onchange = env.onchange = function () { sel.ex = ex.value; sel.env = env.value; lvMsg = ''; render(); }; sync();
     cb.onchange = function () {
       if (cb.checked && env.value === 'live' && !window.confirm(x.liveNote)) { cb.checked = false; return; }
       cb.disabled = true; msg.textContent = x.saving;
@@ -104,11 +143,11 @@
     box.appendChild(el('div', 'xu-note', x.liveNote)); return box;
   }
   function card(p) {
-    var x = T(), c = el('div', 'xu-card'), L = levels(p), mark = last.marks[p.ex + ':' + p.symbol], cr = currentR(p, mark), q = num(p.remaining_qty), q0 = num(p.entry_qty);
+    var x = T(), v = lv(p.ex, p.env), c = el('div', 'xu-card'), L = levels(p), mark = last.marks[p.ex + ':' + p.symbol], cr = currentR(p, mark), q = num(p.remaining_qty), q0 = num(p.entry_qty);
     var h = el('div', 'xu-h'); h.appendChild(el('b', '', p.symbol + ' ' + p.side)); h.appendChild(el('span', 'xu-tag', p.ex + '/' + p.env)); c.appendChild(h);
     var rows = [[x.kCur, Number.isFinite(cr) ? (cr >= 0 ? '+' : '') + cr.toFixed(2) + 'R' : x.noPrice], [x.kStage, stage(p)],
       [x.kEntry, fp(num(p.fill_price)) + ' / ' + fp(num(p.initial_sl)) + ' / ' + fp(num(p.initial_risk))],
-      [x.kLev, fp(num(p.fill_price)) + ' · ' + fp(L.r1) + ' · ' + fp(L.r15) + ' · ' + fp(L.r2)],
+      ['BE ' + v.be_r + 'R · ' + v.partial_pct + '% @ ' + v.partial_r + 'R · Trail ' + v.trail_r + 'R', fp(num(p.fill_price)) + ' · ' + fp(L.r1) + ' · ' + fp(L.r15) + ' · ' + fp(L.r2)],
       [x.kBE, x.be[p.be_status] || p.be_status], [x.kPT, (x.pt[p.partial_status] || p.partial_status) + (p.partial_status === 'skipped_min_qty' && p.last_error ? ' (' + p.last_error + ')' : '')],
       [x.kTr, num(p.trailing_sl) > 0 ? fp(num(p.trailing_sl)) : x.trOff], [x.kSL, fp(num(p.current_sl))],
       [x.kRv, x.rv[p.reversal_status] || p.reversal_status], [x.kQty, fp(q) + ' / ' + fp(q0)],
@@ -117,10 +156,11 @@
     return c;
   }
   function render() {
-    if (!root) return; var x = T(); shownLang = lang(); root.textContent = '';
+    if (!root) return; var a = document.activeElement; if (a && a.type === 'number' && root.contains(a)) return; var x = T(); shownLang = lang(); root.textContent = '';
     var head = el('div', 'xu-title'); head.appendChild(el('h3', '', x.title)); root.appendChild(head);
     if (!token()) { root.appendChild(el('div', 'xu-empty', x.login)); return; }
     root.appendChild(health()); root.appendChild(settingsBox());
+    if (last.settings && last.settings.levels_supported) root.appendChild(levelsBox());
     if (last.err) root.appendChild(el('div', 'xu-err', last.err));
     if (!last.rows.length) root.appendChild(el('div', 'xu-empty', x.noPos));
     last.rows.forEach(function (p) { root.appendChild(card(p)); });
@@ -154,7 +194,7 @@
       .catch(function (e) { last.err = e.message === 'login' ? '' : T().loadErr + ' (' + e.message + ')'; }).then(render);
   }
   function css() {
-    var s = el('style'); s.textContent = '#exit-ui{margin:14px 0;padding:12px;border:1px solid rgba(128,128,128,.35);border-radius:10px;font-size:13px}#exit-ui h3{margin:0 0 6px}.xu-health{padding:6px 8px;border-radius:6px;margin:6px 0;background:rgba(128,128,128,.15)}.xu-health.ok{background:rgba(14,203,129,.15)}.xu-set{margin:8px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.xu-note,.xu-empty{opacity:.7;font-size:12px;margin:6px 0}.xu-err{color:#f6465d;margin:6px 0}.xu-card{border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:8px;margin:8px 0}.xu-h{display:flex;justify-content:space-between;margin-bottom:4px}.xu-tag{opacity:.7}.xu-r{display:flex;justify-content:space-between;gap:10px;padding:2px 0;border-bottom:1px dashed rgba(128,128,128,.2)}.xu-r .k{opacity:.75}.xu-r .v{text-align:right}.xu-ev{margin-top:8px}.xu-evrow{padding:2px 0;font-size:12px}.xu-evrow.bad{color:#f6465d}'; document.head.appendChild(s);
+    var s = el('style'); s.textContent = '#exit-ui{margin:14px 0;padding:12px;border:1px solid rgba(128,128,128,.35);border-radius:10px;font-size:13px}#exit-ui h3{margin:0 0 6px}.xu-health{padding:6px 8px;border-radius:6px;margin:6px 0;background:rgba(128,128,128,.15)}.xu-health.ok{background:rgba(14,203,129,.15)}.xu-set{margin:8px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.xu-note,.xu-empty{opacity:.7;font-size:12px;margin:6px 0}.xu-err{color:#f6465d;margin:6px 0}.xu-card{border:1px solid rgba(128,128,128,.35);border-radius:8px;padding:8px;margin:8px 0}.xu-h{display:flex;justify-content:space-between;margin-bottom:4px}.xu-tag{opacity:.7}.xu-r{display:flex;justify-content:space-between;gap:10px;padding:2px 0;border-bottom:1px dashed rgba(128,128,128,.2)}.xu-r .k{opacity:.75}.xu-r .v{text-align:right}.xu-lv{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}.xu-lv b{width:100%}.xu-lv input{width:64px}.xu-ev{margin-top:8px}.xu-evrow{padding:2px 0;font-size:12px}.xu-evrow.bad{color:#f6465d}'; document.head.appendChild(s);
   }
   function mount() {
     if (root || document.getElementById('exit-ui')) return;
