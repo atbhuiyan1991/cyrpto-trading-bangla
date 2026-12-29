@@ -88,6 +88,7 @@
   function start() {
     if (sb || !window.ctbSb) return; sb = window.ctbSb;
     var s = el('style'); s.textContent = '.mfa-bg{position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}.mfa-p{width:100%;max-width:340px;max-height:100%;overflow:auto;background:#161a1e;color:#eaecef;border:1px solid #333;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px}.mfa-p h3{margin:0}.mfa-t{font-size:13px;color:#b7bdc6}.mfa-p input{font-size:18px;padding:10px;border-radius:8px;border:1px solid #444;background:#0b0e11;color:#eaecef}.mfa-qr{width:180px;height:180px;align-self:center;background:#fff;padding:8px;border-radius:8px}.mfa-k{font-size:13px;word-break:break-all;user-select:all}.mfa-b{padding:10px;border:0;border-radius:8px;background:#f0b90b;color:#111;font-weight:700}.mfa-b.plain{background:#2b3139;color:#eaecef}.mfa-m{color:#f6465d;font-size:13px}.mfa-open{font-size:12px;padding:6px 8px;margin-left:6px;border-radius:8px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit}'; document.head.appendChild(s);
+    if (window.CTBI18n) window.CTBI18n.onChange(paint);     // site language switched -> relabel the 2FA button
     sb.auth.onAuthStateChange(function (ev) { if (ev === 'TOKEN_REFRESHED') return; setTimeout(function () { paint(); gate(); }, 0); });
   }
   window.CTBMfa = { recover: function () { if (sb) recover(); } };
