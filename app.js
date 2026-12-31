@@ -1837,7 +1837,9 @@ function setupTicket(){
 async function tradeCall(body){
   if(!sb||!user) throw new Error('আগে লগইন করুন');
   const payload=body.action==='whoami'?body:{ex:EX,...body};
-  const {data,error}=await sb.functions.invoke('trade',{body:payload});
+  // পরীক্ষা (শুধু Demo order): function database-এর কাছের অঞ্চলে (Frankfurt) চলে। header নয়, query parameter, যাতে CORS না আটকায়
+  const fn=(body.action==='order'&&body.env==='demo')?'trade?forceFunctionRegion=eu-central-1':'trade';
+  const {data,error}=await sb.functions.invoke(fn,{body:payload});
   if(error){ let m=error.message; try{ const j=await error.context.json(); if(j&&j.error) m=j.error; }catch(e){} throw new Error(m); }
   if(data&&data.error) throw new Error(data.error);
   // FIX: auto-journal on successful order
