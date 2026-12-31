@@ -1941,7 +1941,7 @@ async function refreshTrade(silent){
     if(envNow!==trEnv()||exNow!==EX) return;
     balancesByEnv[exNow][envNow]=a.balance; balanceSyncReady=true; syncBalanceUI(); renderRiskWarnings(); syncJournalPnl();
     $('tr-bal').textContent=fmtMoney(a.balance); $('tr-avail').textContent=fmtMoney(a.available); $('tr-count').textContent=a.positions.length; overlayPositions=buildOverlayPositions(a.positions,envNow); dashAcctAt=Date.now(); syncOverlay(); renderDashSummary(); checkPositionAlerts(overlayPositions,EX+'|'+envNow); renderExposure();
-    $('tr-table').innerHTML=a.positions.map(p=>`<tr><td>${safe(p.symbol)}</td><td class="${p.amt>0?'green':'red'}">${p.amt>0?'Long':'Short'} ${Math.abs(p.amt)}</td><td>$${fmtPrice(p.entry)}</td><td>$${fmtPrice(p.mark)}</td><td class="${p.pnl>=0?'green':'red'}">${fmtMoney(p.pnl)}</td><td><button data-close-pos="${safe(p.symbol)}">Close</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">কোনো খোলা পজিশন নেই।</td></tr>';
+    $('tr-table').innerHTML=a.positions.map(p=>`<tr><td>${safe(p.symbol)}</td><td class="${p.amt>0?'green':'red'}">${p.amt>0?'Long':'Short'} ${Math.abs(p.amt)}</td><td>$${fmtPrice(p.entry)}</td><td>$${fmtPrice(p.mark)}</td><td class="${p.pnl>=0?'green':'red'}">${fmtMoney(p.pnl)}</td><td><button data-close-pos="${safe(p.symbol)}">Close</button> <button data-half-pos="${safe(p.symbol)}">50%</button>${EX==='bybit'?` <button data-be-pos="${safe(p.symbol)}">BE</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">কোনো খোলা পজিশন নেই।</td></tr>';
     const hadErr=trFails>0; trFails=0; $('tr-updated').textContent='শেষ আপডেট: '+new Date().toLocaleTimeString();
     if(!silent||hadErr) trMsg(hadErr?'আবার সংযুক্ত।':'আপডেট হয়েছে।');
   }catch(e){
@@ -1988,6 +1988,16 @@ function setupTrade(){
     refreshTrade(); trStatus();
   });
   $('tr-table').addEventListener('click',async e=>{
+    const x=e.target.closest('[data-half-pos],[data-be-pos]');
+    if(x){
+      const half=!!x.dataset.halfPos, sym=half?x.dataset.halfPos:x.dataset.bePos, env=trEnv();
+      if(!confirm(`${env==='live'?'🔴 LIVE · ':''}${sym}: ${half?'অর্ধেক (৫০%) বন্ধ করবেন?':'SL break-even-এ (entry + ফি) সরাবেন?'}`)) return;
+      x.disabled=true;
+      try{ const r=await tradeCall({action:half?'close_half':'breakeven',env,symbol:sym,clientId:(window.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2))}); trMsg(half?`${sym}: ${r.closedQty} বন্ধ হয়েছে, বাকি ${r.remaining}`:r.already?`${sym}: SL আগে থেকেই break-even বা তার ভালো জায়গায় (${r.sl})`:`${sym}: SL এখন ${r.sl}`); refreshTrade(); }
+      catch(err){ trMsg(err.message,true); }
+      finally{ x.disabled=false; }
+      return;
+    }
     const b=e.target.closest('[data-close-pos]'); if(!b||!confirm(b.dataset.closePos+' বন্ধ করবেন?')) return;
     try{ const rc=await tradeCall({action:'close',env:trEnv(),symbol:b.dataset.closePos}); trMsg(rc&&rc.warning?'⚠️ '+rc.warning:'বন্ধ হয়েছে।',!!(rc&&rc.warning)); if(!(rc&&rc.warning)){ overlayPositions=overlayPositions.filter(p=>p.symbol!==b.dataset.closePos); syncOverlay(); } refreshTrade(); }catch(err){ trMsg(err.message,true); }
   });
