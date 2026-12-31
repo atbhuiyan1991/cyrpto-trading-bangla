@@ -1966,10 +1966,11 @@ function setupTrade(){
   $('tr-env').addEventListener('change',()=>{ overlayPositions=[]; syncOverlay(); lastRisk=null; lastLiveEnabled=null; trStatus(); syncBalanceUI(); renderRiskWarnings(); refreshTrade(); });
   $('tr-place').addEventListener('click',async()=>{
     const p=tradeParams(), live=p.env==='live'; showTradePreview();
+    const seen=tickers.get(p.symbol), refPrice=seen&&seen.lastPrice>0?seen.lastPrice:0;   // ট্যাপের মুহূর্তের দাম, slippage guard-এর জন্য
     if(!(p.sl>0)) return trMsg('Calculator-এ Stop Loss দিন।',true);
     if(live&&(settings.liveConfirm||atbActive())&&!tkOk&&!confirm(`🔴 LIVE · ${EXCH[EX].name}${atbActive()?' · SMC Sequence setup':''} · ${p.side==='BUY'?'Long':'Short'} ${p.symbol}\nSL ${p.sl} | TP ${p.tp||'নেই'}\nLev ${p.leverage}x | Risk ${p.riskPct}%${confirmLimitsText(p)}\n\nঅর্ডার পাঠাবেন?`)) return;   // শুধু এক ট্যাপ (OK/Cancel), কিছু টাইপ করতে হয় না
     trMsg('অর্ডার পাঠানো হচ্ছে…'); const btn=$('tr-place'); btn.disabled=true;
-    try{ const r=await tradeCall({action:'order',...p,clientId:(window.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2))}); atbLoaded=null; renderAtbBanner(); trMsg(`সফল${live?' (LIVE)':''}: ${r.side} ${r.qty} ${r.symbol} @~${fmtPrice(r.fill||r.mark)}${r.warning?' ⚠️ '+r.warning:''}`,!!r.warning); refreshTrade(); }
+    try{ const r=await tradeCall({action:'order',...p,refPrice,maxSlipPct:0.5,clientId:(window.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2))}); atbLoaded=null; renderAtbBanner(); trMsg(`সফল${live?' (LIVE)':''}: ${r.side} ${r.qty} ${r.symbol} @~${fmtPrice(r.fill||r.mark)}${r.warning?' ⚠️ '+r.warning:''}`,!!r.warning); refreshTrade(); }
     catch(e){ trMsg(e.message,true); }
     finally{ setTimeout(()=>{ btn.disabled=false; },2500); }
   });
