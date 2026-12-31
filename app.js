@@ -1837,24 +1837,34 @@ function setupTicket(){
 function setupScalp(){
   const css=document.createElement('style');
   css.textContent=`#sc-fab{position:fixed;right:12px;bottom:calc(78px + env(safe-area-inset-bottom,0px));z-index:61;width:54px;height:54px;border-radius:50%;border:0;background:var(--yellow);color:#111;font-size:24px;cursor:pointer}
-#sc{position:fixed;inset:0;z-index:70;background:var(--bg);color:var(--text);overflow:auto;display:none;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
-#sc .box{max-width:460px;margin:0 auto;padding:12px;border-top:5px solid var(--green)}#sc.live .box{border-top-color:var(--red)}
-#sc .row{display:flex;gap:8px;align-items:center;margin:8px 0}#sc .row>*{flex:1;min-width:0}#sc .row>.fix{flex:0 0 auto}
-#sc button,#sc select,#sc input{font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text)}
+#sc{position:fixed;left:0;right:0;bottom:0;height:var(--sc-h);z-index:100001;background:var(--bg);color:var(--text);overflow:auto;display:none;padding-bottom:env(safe-area-inset-bottom,0px)}
+#sc .box{max-width:460px;margin:0 auto;padding:4px 10px;border-top:4px solid var(--green)}#sc.live .box{border-top-color:var(--red)}
+:root{--sc-h:52dvh}
+body.sc-on{overflow:hidden}body.sc-on #sc-fab{display:none}
+body.sc-on #chart-section{display:flex!important;flex-direction:column;position:fixed!important;top:0;left:0;right:0;bottom:var(--sc-h);z-index:100000;margin:0!important;padding:env(safe-area-inset-top,0px) 0 0!important;border-radius:0;background:var(--bg)}
+body.sc-on #chart-section>:not(.chart-frame){display:none!important}
+body.sc-on #chart-section .chart-frame{flex:1;height:auto!important;min-height:0!important;border-radius:0}
+body.sc-on #chart-section .pos-chart:not(.on){display:none}
+@media(min-width:900px){#sc{left:auto;top:0;width:360px;height:auto;border-left:1px solid var(--line)}body.sc-on #chart-section{right:360px;bottom:0}}
+#sc .set{display:none}#sc .set.show{display:block}
+#sc .row{display:flex;gap:6px;align-items:center;margin:5px 0}#sc .row>*{flex:1;min-width:0}#sc .row>.fix{flex:0 0 auto}
+#sc button,#sc select,#sc input{font-size:16px;padding:7px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text)}
 #sc .lbl{flex:0 0 52px;color:var(--muted);font-size:13px}#sc button.on{border-color:var(--yellow);color:var(--yellow)}
-#sc .px{font-size:36px;font-weight:700;text-align:center}
-#sc .go{font-size:21px;font-weight:700;padding:20px;border:0;color:#fff}#sc .go.l{background:var(--green)}#sc .go.s{background:var(--red)}
+#sc .px{font-size:22px;font-weight:700;text-align:right}
+#sc .go{font-size:19px;font-weight:700;padding:13px;border:0;color:#fff}#sc .go.l{background:var(--green)}#sc .go.s{background:var(--red)}
 #sc button:disabled{opacity:.45}#sc .pos{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0}
-#sc .msg{min-height:22px;text-align:center;font-size:14px}`;
+#sc .msg{min-height:18px;text-align:center;font-size:14px}`;
   document.head.appendChild(css);
   const fab=document.createElement('button'); fab.id='sc-fab'; fab.type='button'; fab.textContent='⚡'; fab.title='Scalp প্যানেল';
   const el=document.createElement('div'); el.id='sc';
   const chips=(k,list)=>`<div class="row" data-k="${k}"><span class="lbl fix">${{slp:'SL %',tpr:'TP',risk:'Risk %',lev:'Lev'}[k]}</span>${list.map(v=>`<button type="button" data-v="${v}">${k==='tpr'?(v?v+'R':'নেই'):k==='lev'?v+'x':v}</button>`).join('')}</div>`;
   el.innerHTML=`<div class="box">
 <div class="row"><b id="sc-title"></b><select id="sc-env"></select><button type="button" class="fix" id="sc-x">✕</button></div>
-<div class="row"><input id="sc-sym" list="sc-list" autocapitalize="characters" autocomplete="off" placeholder="BTCUSDT"><datalist id="sc-list"></datalist></div>
-<div class="px" id="sc-px">—</div>
+<div class="row"><input id="sc-sym" list="sc-list" autocapitalize="characters" autocomplete="off" placeholder="BTCUSDT"><datalist id="sc-list"></datalist><div class="px" id="sc-px">—</div></div>
+<div class="row"><button type="button" id="sc-cfg"></button></div>
+<div class="set" id="sc-set">
 ${chips('slp',[0.5,1,1.5,2])}${chips('tpr',[0,1,2,3])}${chips('risk',[0.25,0.5,1])}${chips('lev',[3,5,10,20])}
+</div>
 <div class="msg muted" id="sc-est"></div>
 <div class="row"><button type="button" class="go l" data-go="BUY">▲ LONG</button><button type="button" class="go s" data-go="SELL">▼ SHORT</button></div>
 <div class="msg" id="sc-msg"></div>
@@ -1877,6 +1887,7 @@ ${chips('slp',[0.5,1,1.5,2])}${chips('tpr',[0,1,2,3])}${chips('risk',[0.25,0.5,1
     el.classList.toggle('live',live);
     $('sc-title').textContent=(live?'🔴 LIVE':trEnv()==='demo'?'DEMO':'TESTNET')+' · '+EXCH[EX].name;
     el.querySelectorAll('[data-k] button').forEach(b=>b.classList.toggle('on',+b.dataset.v===cfg[b.parentNode.dataset.k]));
+    $('sc-cfg').textContent=`⚙ SL ${cfg.slp}% · TP ${cfg.tpr?cfg.tpr+'R':'নেই'} · Risk ${cfg.risk}% · ${cfg.lev}x`;
     $('sc-px').textContent=fresh()?'$'+fmtPrice(price):'দাম আসছে…';
     el.querySelectorAll('[data-go]').forEach(b=>b.disabled=busy||!fresh());
     el.querySelectorAll('[data-act],[data-live]').forEach(b=>b.disabled=busy);
@@ -1911,7 +1922,7 @@ ${chips('slp',[0.5,1,1.5,2])}${chips('tpr',[0,1,2,3])}${chips('risk',[0.25,0.5,1
     if(!s.endsWith('USDT')) s+='USDT';
     sym=s; price=0; priceAt=0; $('sc-sym').value=s; selectSymbol(s); loadPrice();
   }
-  function stop(){ timers.forEach(clearInterval); timers=[]; el.style.display='none'; }
+  function stop(){ timers.forEach(clearInterval); timers=[]; el.style.display='none'; document.body.classList.remove('sc-on'); }
   async function run(label,body,done){
     if(busy) return;
     busy=true; say(label+'…'); draw();
@@ -1924,7 +1935,7 @@ ${chips('slp',[0.5,1,1.5,2])}${chips('tpr',[0,1,2,3])}${chips('risk',[0.25,0.5,1
 
   fab.addEventListener('click',()=>{
     if(!user||!access||!access.canTrade){ toast('আগে লগইন করুন; ট্রেডিং অনুমতি লাগবে।'); return; }
-    el.style.display='block';
+    el.style.display='block'; document.body.classList.add('sc-on');
     $('sc-env').innerHTML=$('tr-env').innerHTML; $('sc-env').value=$('tr-env').value;
     $('sc-list').innerHTML=[...tickers.keys()].filter(s=>s.endsWith('USDT')).sort().map(s=>`<option value="${safe(s)}"></option>`).join('');
     acc=null; say(''); drawPos(); setSym(selectedSymbol); loadAcc();
@@ -1937,6 +1948,7 @@ ${chips('slp',[0.5,1,1.5,2])}${chips('tpr',[0,1,2,3])}${chips('risk',[0.25,0.5,1
   el.addEventListener('click',e=>{
     const b=e.target.closest('button'); if(!b||b.disabled) return;
     const env=trEnv(), live=env==='live';
+    if(b.id==='sc-cfg'){ $('sc-set').classList.toggle('show'); return; }
     if(b.dataset.v!==undefined){ cfg[b.parentNode.dataset.k]=+b.dataset.v; try{ localStorage.setItem('ctb-scalp',JSON.stringify(cfg)); }catch(x){} draw(); return; }
     if(b.dataset.go){
       if(!fresh()) return say('দাম পুরোনো, একটু অপেক্ষা করুন',true);
