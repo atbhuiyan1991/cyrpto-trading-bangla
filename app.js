@@ -1833,6 +1833,128 @@ function setupTicket(){
   tkRefresh();
 }
 
+/* ---------- ⚡ Scalp প্যানেল: এক পর্দায় দাম, LONG/SHORT ও খোলা পজিশন ---------- */
+function setupScalp(){
+  const css=document.createElement('style');
+  css.textContent=`#sc-fab{position:fixed;right:12px;bottom:calc(78px + env(safe-area-inset-bottom,0px));z-index:61;width:54px;height:54px;border-radius:50%;border:0;background:var(--yellow);color:#111;font-size:24px;cursor:pointer}
+#sc{position:fixed;inset:0;z-index:70;background:var(--bg);color:var(--text);overflow:auto;display:none;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+#sc .box{max-width:460px;margin:0 auto;padding:12px;border-top:5px solid var(--green)}#sc.live .box{border-top-color:var(--red)}
+#sc .row{display:flex;gap:8px;align-items:center;margin:8px 0}#sc .row>*{flex:1;min-width:0}#sc .row>.fix{flex:0 0 auto}
+#sc button,#sc select,#sc input{font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text)}
+#sc .lbl{flex:0 0 52px;color:var(--muted);font-size:13px}#sc button.on{border-color:var(--yellow);color:var(--yellow)}
+#sc .px{font-size:36px;font-weight:700;text-align:center}
+#sc .go{font-size:21px;font-weight:700;padding:20px;border:0;color:#fff}#sc .go.l{background:var(--green)}#sc .go.s{background:var(--red)}
+#sc button:disabled{opacity:.45}#sc .pos{border:1px solid var(--line);border-radius:8px;padding:8px;margin:8px 0}
+#sc .msg{min-height:22px;text-align:center;font-size:14px}`;
+  document.head.appendChild(css);
+  const fab=document.createElement('button'); fab.id='sc-fab'; fab.type='button'; fab.textContent='⚡'; fab.title='Scalp প্যানেল';
+  const el=document.createElement('div'); el.id='sc';
+  const chips=(k,list)=>`<div class="row" data-k="${k}"><span class="lbl fix">${{slp:'SL %',tpr:'TP',risk:'Risk %',lev:'Lev'}[k]}</span>${list.map(v=>`<button type="button" data-v="${v}">${k==='tpr'?(v?v+'R':'নেই'):k==='lev'?v+'x':v}</button>`).join('')}</div>`;
+  el.innerHTML=`<div class="box">
+<div class="row"><b id="sc-title"></b><select id="sc-env"></select><button type="button" class="fix" id="sc-x">✕</button></div>
+<div class="row"><input id="sc-sym" list="sc-list" autocapitalize="characters" autocomplete="off" placeholder="BTCUSDT"><datalist id="sc-list"></datalist></div>
+<div class="px" id="sc-px">—</div>
+${chips('slp',[0.5,1,1.5,2])}${chips('tpr',[0,1,2,3])}${chips('risk',[0.25,0.5,1])}${chips('lev',[3,5,10,20])}
+<div class="msg muted" id="sc-est"></div>
+<div class="row"><button type="button" class="go l" data-go="BUY">▲ LONG</button><button type="button" class="go s" data-go="SELL">▼ SHORT</button></div>
+<div class="msg" id="sc-msg"></div>
+<div id="sc-pos"></div>
+<div class="row" id="sc-danger"><button type="button" data-live="panic">🚨 সব বন্ধ (Panic)</button><button type="button" data-live="live_off">LIVE বন্ধ করুন</button></div>
+</div>`;
+  document.body.appendChild(fab); document.body.appendChild(el);
+
+  const cfg={slp:1,tpr:2,risk:0.5,lev:5};
+  try{ Object.assign(cfg,JSON.parse(localStorage.getItem('ctb-scalp')||'{}')); }catch(e){}
+  let sym='', price=0, priceAt=0, acc=null, busy=false, timers=[];
+  const open=()=>el.style.display==='block';
+  const key=()=>EX+'|'+trEnv();
+  const fresh=()=>price>0&&Date.now()-priceAt<5000;
+  const newId=()=>window.crypto&&crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2);
+  const say=(t,bad)=>{ const m=$('sc-msg'); m.textContent=t; m.className='msg '+(bad?'red':'green'); };
+
+  function draw(){
+    const live=trEnv()==='live';
+    el.classList.toggle('live',live);
+    $('sc-title').textContent=(live?'🔴 LIVE':trEnv()==='demo'?'DEMO':'TESTNET')+' · '+EXCH[EX].name;
+    el.querySelectorAll('[data-k] button').forEach(b=>b.classList.toggle('on',+b.dataset.v===cfg[b.parentNode.dataset.k]));
+    $('sc-px').textContent=fresh()?'$'+fmtPrice(price):'দাম আসছে…';
+    el.querySelectorAll('[data-go]').forEach(b=>b.disabled=busy||!fresh());
+    el.querySelectorAll('[data-act],[data-live]').forEach(b=>b.disabled=busy);
+    $('sc-danger').style.display=live?'flex':'none';
+    if(acc&&acc.balance>0){
+      const loss=acc.balance*cfg.risk/100, notional=loss/(cfg.slp/100), fee=notional*(EX==='bybit'?0.00055:0.0005)*2;
+      $('sc-est').textContent=`SL লাগলে ক্ষতি ≈ ${fmtMoney(loss)} + ফি ≈ ${fmtMoney(fee)} · মার্জিন ≈ ${fmtMoney(notional/cfg.lev)}`;
+    } else $('sc-est').textContent='';
+  }
+  function drawPos(){
+    const box=$('sc-pos');
+    if(!acc){ box.innerHTML='<div class="msg muted">পজিশন আনা হচ্ছে…</div>'; return; }
+    box.innerHTML=acc.positions.map(p=>`<div class="pos"><div class="row"><b>${safe(p.symbol)}</b><span class="fix ${p.amt>0?'green':'red'}">${p.amt>0?'Long':'Short'} ${Math.abs(p.amt)}</span><span class="fix ${p.pnl>=0?'green':'red'}">${fmtMoney(p.pnl)}</span></div><div class="row"><button type="button" data-act="close" data-s="${safe(p.symbol)}">Close</button><button type="button" data-act="close_half" data-s="${safe(p.symbol)}">50%</button>${EX==='bybit'?`<button type="button" data-act="breakeven" data-s="${safe(p.symbol)}">BE</button>`:''}</div></div>`).join('')||'<div class="msg muted">কোনো খোলা পজিশন নেই</div>';
+    draw();
+  }
+  async function loadPrice(){
+    const s=sym, ex=EX;
+    try{
+      const r=await fetch(ex==='bybit'?`https://api.bybit.com/v5/market/tickers?category=linear&symbol=${encodeURIComponent(s)}`:`https://fapi.binance.com/fapi/v1/ticker/price?symbol=${encodeURIComponent(s)}`,{cache:'no-store'});
+      const j=await r.json(), v=+(ex==='bybit'?j.result.list[0].lastPrice:j.price);
+      if(s===sym&&ex===EX&&v>0){ price=v; priceAt=Date.now(); }
+    }catch(e){}
+    draw();
+  }
+  async function loadAcc(){
+    const k=key();
+    try{ const a=await tradeCall({action:'account',env:trEnv()}); if(k!==key()) return; acc=a; drawPos(); }
+    catch(e){ if(k===key()){ acc=null; $('sc-pos').innerHTML=`<div class="msg red">${safe(e.message)}</div>`; } }
+  }
+  function setSym(s){
+    s=String(s||'').trim().toUpperCase(); if(!s) return;
+    if(!s.endsWith('USDT')) s+='USDT';
+    sym=s; price=0; priceAt=0; $('sc-sym').value=s; selectSymbol(s); loadPrice();
+  }
+  function stop(){ timers.forEach(clearInterval); timers=[]; el.style.display='none'; }
+  async function run(label,body,done){
+    if(busy) return;
+    busy=true; say(label+'…'); draw();
+    const t=Date.now();
+    try{ const r=await tradeCall(body); say(done(r)+` (${((Date.now()-t)/1000).toFixed(1)} সে.)`,!!(r&&(r.warning||r.ok===false))); }
+    catch(e){ say(e.message,true); }
+    await loadAcc();
+    setTimeout(()=>{ busy=false; draw(); },800);
+  }
+
+  fab.addEventListener('click',()=>{
+    if(!user||!access||!access.canTrade){ toast('আগে লগইন করুন; ট্রেডিং অনুমতি লাগবে।'); return; }
+    el.style.display='block';
+    $('sc-env').innerHTML=$('tr-env').innerHTML; $('sc-env').value=$('tr-env').value;
+    $('sc-list').innerHTML=[...tickers.keys()].filter(s=>s.endsWith('USDT')).sort().map(s=>`<option value="${safe(s)}"></option>`).join('');
+    acc=null; say(''); drawPos(); setSym(selectedSymbol); loadAcc();
+    timers.forEach(clearInterval);
+    timers=[setInterval(()=>{ if(!document.hidden) loadPrice(); },1500), setInterval(()=>{ if(!document.hidden&&!busy) loadAcc(); },6000)];
+  });
+  $('sc-x').addEventListener('click',stop);
+  $('sc-sym').addEventListener('change',e=>setSym(e.target.value));
+  $('sc-env').addEventListener('change',e=>{ $('tr-env').value=e.target.value; $('tr-env').dispatchEvent(new Event('change')); acc=null; say(''); drawPos(); draw(); loadAcc(); });
+  el.addEventListener('click',e=>{
+    const b=e.target.closest('button'); if(!b||b.disabled) return;
+    const env=trEnv(), live=env==='live';
+    if(b.dataset.v!==undefined){ cfg[b.parentNode.dataset.k]=+b.dataset.v; try{ localStorage.setItem('ctb-scalp',JSON.stringify(cfg)); }catch(x){} draw(); return; }
+    if(b.dataset.go){
+      if(!fresh()) return say('দাম পুরোনো, একটু অপেক্ষা করুন',true);
+      const side=b.dataset.go, d=price*cfg.slp/100*(side==='BUY'?1:-1), symbol=sym;
+      const body={action:'order',env,symbol,side,sl:roundPx(price-d),tp:cfg.tpr?roundPx(price+d*cfg.tpr):0,leverage:cfg.lev,riskPct:cfg.risk,refPrice:price,maxSlipPct:0.5,clientId:newId()};
+      if(live&&!confirm(`🔴 LIVE ${side==='BUY'?'LONG':'SHORT'} ${symbol}\nSL ${body.sl} | TP ${body.tp||'নেই'} | ${cfg.lev}x | Risk ${cfg.risk}%\nঅর্ডার পাঠাবেন?`)) return;
+      return run('অর্ডার পাঠানো হচ্ছে',body,r=>`${r.side==='BUY'?'LONG':'SHORT'} ${r.qty} ${r.symbol} @ ${fmtPrice(r.fill||r.mark)}, SL ${r.sl}${r.warning?' ⚠️ '+r.warning:''}`);
+    }
+    if(b.dataset.act){
+      const act=b.dataset.act, symbol=b.dataset.s, name={close:'পুরো Close',close_half:'৫০% Close',breakeven:'SL break-even-এ'}[act];
+      if(live&&!confirm(`🔴 LIVE ${symbol}: ${name}?`)) return;
+      return run(name,{action:act,env,symbol,clientId:newId()},r=>r.warning?'⚠️ '+r.warning:act==='close'?`${symbol} বন্ধ হয়েছে`:act==='close_half'?`${symbol}: ${r.closedQty} বন্ধ, বাকি ${r.remaining}`:`${symbol}: SL ${r.sl}${r.already?' (আগে থেকেই)':''}`);
+    }
+    if(b.dataset.live==='panic'){ if(confirm('🚨 সব LIVE পজিশন বন্ধ, সব অর্ডার বাতিল ও LIVE বন্ধ করবেন?')) run('সব বন্ধ করা হচ্ছে',{action:'panic',env:'live'},r=>r.ok?`বন্ধ হয়েছে (${r.closed.length})`:'⚠️ বাকি আছে: '+r.failed.join(' ; ')); return; }
+    if(b.dataset.live==='live_off') run('LIVE বন্ধ করা হচ্ছে',{action:'live_off',env:'live'},()=>'LIVE অর্ডার বন্ধ');
+  });
+}
+
 /* ---------- Trade Panel ---------- */
 async function tradeCall(body){
   if(!sb||!user) throw new Error('আগে লগইন করুন');
@@ -2024,7 +2146,7 @@ function init(){
   $('setting-ltf').checked=!!settings.ltfConfirm; $('setting-live-confirm').checked=!!settings.liveConfirm;   // reflect saved toggles at startup (previously only after a cloud load, so Save could silently switch them off)
   // Bridge for the SMC Sequence Scanner (atb/ctb-ui.js): shared rate-limit budget + Alert Center. It cannot place orders.
   window.CTBBridge={ openChart:(sym,exKey)=>{ if(!/^[A-Z0-9]{2,20}USDT$/.test(sym)||!EXCH[exKey]) return false; if(exKey!==EX){ if(!confirm(`Switch CTB to ${EXCH[exKey].name}? (Market data, positions and the Trade Panel will switch; the environment resets to the safe default.)`)) return false; switchExchange(exKey); const sel=$('ex-select'); if(sel) sel.value=EX; } selectSymbol(sym); goPanel('chart-section'); return true; }, limited:(ex,cost,run)=>mdClient?mdClient.limited(ex,cost,run):run(), alert:msg=>pushAlertLog(String(msg).slice(0,300)), toast:m=>toast(String(m).slice(0,300)), loadTicket:atbLoadTicket, telegram:(msg,v)=>alertsCall({action:'atb_notify',setup:{exchange:v.exchange,symbol:v.symbol,side:v.side,entry:v.entry,sl:v.sl,tp:v.tp,rr:v.rr}}) };
-  initOverlay(); setupPosDock(); setupMarketTabs(); setupBackup(); setupEvents(); setupAuth(); setupTrade(); setupAccess(); setupBalanceWarn(); setupAlerts(); setupNav(); setupWorkspaces(); setupExchange(); setupCalcCopy(); setupPWA(); setupAutopilot(); setupBacktest(); setupTelegram(); setupTicket();
+  initOverlay(); setupPosDock(); setupMarketTabs(); setupBackup(); setupEvents(); setupAuth(); setupTrade(); setupScalp(); setupAccess(); setupBalanceWarn(); setupAlerts(); setupNav(); setupWorkspaces(); setupExchange(); setupCalcCopy(); setupPWA(); setupAutopilot(); setupBacktest(); setupTelegram(); setupTicket();
   if($('fib-scan')) $('fib-scan').addEventListener('click',runFibScan);
   renderWatchlist(); renderMiniCards(); renderJournal(); renderAlerts(); updateKillZones();
   selectedSymbol=normSymbol(settings.symbol||'BTCUSDT'); selectedInterval=settings.interval||'15m';
