@@ -1972,7 +1972,7 @@ const VPS_TRADE='https://atbpro-trade.duckdns.org';   // '' করে দিল�
 const VPS_ACTIONS=['account','order','close','close_half','breakeven'];
 const VPS_LIVE=false;   // LIVE সরানোর দিন true হবে (server-এ ALLOW_LIVE=true-সহ)। তার আগে LIVE পুরোটা Supabase-এ
 // live_off শুধু database বদলায়, তাই সবসময় Supabase-এ। LIVE সরলে বাকি সব LIVE অনুরোধ (key, live_on, panic-সহ) server-এ যায়
-const viaVps=p=>(p.env==='demo'&&VPS_ACTIONS.includes(p.action))||(VPS_LIVE&&p.env==='live'&&p.action!=='live_off');
+const viaVps=p=>((p.env==='demo'||p.env==='testnet')&&VPS_ACTIONS.includes(p.action))||(VPS_LIVE&&p.env==='live'&&p.action!=='live_off');
 async function supaCall(payload){
   const {data,error}=await sb.functions.invoke('trade',{body:payload});
   if(error){ let m=error.message; try{ const j=await error.context.json(); if(j&&j.error) m=j.error; }catch(e){} throw new Error(m); }
