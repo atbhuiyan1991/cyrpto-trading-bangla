@@ -1489,7 +1489,7 @@ async function onUser(u){
   if(user){ openAuth(false); checkAccess(); tgStatus(); await cloudPull(); }
   else { access=null; renderAccess(); resetBalanceState(); setSync('Guest (লোকাল)'); tgStatus(); if(was) wipeLocal(); }
 }
-function showTrade(on){ if(on) setTimeout(trAutoTick,200); $('nav-trade').style.display=on?'flex':'none'; $('trade-panel').style.display=on?'':'none'; const mainEl=document.querySelector('.main'); if(mainEl) mainEl.classList.toggle('has-trade',!!on); }
+function showTrade(on){ if(on) setTimeout(trAutoTick,200); $('nav-trade').style.display=on?'flex':'none'; $('trade-panel').style.display=on?'':'none'; $('api-setup').style.display=on?'':'none'; const mainEl=document.querySelector('.main'); if(mainEl) mainEl.classList.toggle('has-trade',!!on); }
 let access=null; // সার্ভারের whoami: {role,status,confirmed,admin,canTrade}
 let balancesByEnv={binance:{testnet:null,demo:null,live:null},bybit:{testnet:null,demo:null,live:null}};
 let balanceSyncReady=false;
@@ -2011,7 +2011,7 @@ async function tradeCall(body){
   }
   return data;
 }
-const trMsg=(t,bad)=>{const e=$('tr-msg'); e.textContent=t; e.className='notice '+(bad?'red':'green');};
+const trMsg=(t,bad)=>{const e=$('tr-msg'); e.textContent=t; e.className='notice '+(bad?'red':'green'); const m=$('api-msg'); m.textContent=t; m.className=e.className; m.style.display='';};
 const trEnv=()=>{ const v=$('tr-env').value; return v==='live'?'live':(v==='demo'?'demo':'testnet'); };
 function tradeParams(){
   const side=$('calc-side').value==='short'?'SELL':'BUY';
@@ -2126,6 +2126,9 @@ function setupTrade(){
   setInterval(trAutoTick,TR_AUTO_MS);
   $('tr-refresh').addEventListener('click',refreshTrade);
   ['calc-side','calc-sl','calc-tp','calc-leverage','calc-risk'].forEach(i=>$(i).addEventListener('input',showTradePreview));
+  $('api-env').innerHTML=$('tr-env').innerHTML; $('api-env').value=$('tr-env').value;
+  $('api-env').addEventListener('change',e=>{ $('tr-env').value=e.target.value; $('tr-env').dispatchEvent(new Event('change')); });
+  $('tr-env').addEventListener('change',()=>{ $('api-env').value=$('tr-env').value; $('api-msg').style.display='none'; });
   $('tr-env').addEventListener('change',()=>{ overlayPositions=[]; syncOverlay(); lastRisk=null; lastLiveEnabled=null; trStatus(); syncBalanceUI(); renderRiskWarnings(); refreshTrade(); });
   $('tr-place').addEventListener('click',async()=>{
     const p=tradeParams(), live=p.env==='live'; showTradePreview();

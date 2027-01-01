@@ -308,15 +308,7 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 <div class="button-row" style="margin-bottom:10px;align-items:center"><label style="margin:0">মোড:</label><select id="tr-env" style="width:auto"><option value="testnet">Testnet (নকল টাকা)</option><option value="live">🔴 LIVE (আসল টাকা)</option></select></div>
 <div id="tr-banner" class="warning" style="display:none;background:#571e27;border-color:#f6465d;color:#ffd7dc;font-weight:700;margin-bottom:10px">🔴 LIVE মোড: এখানকার অর্ডার আসল টাকায় যাবে। প্রতিটা অর্ডারে একটা নিশ্চিতকরণ-বক্স আসবে।</div>
 <div id="tr-live-ctl" style="display:none;margin-bottom:10px"><div id="tr-live-state" class="notice"></div><div class="button-row" style="margin-top:8px"><button id="tr-keycheck">🔑 API Key যাচাই</button><button id="tr-live-on">LIVE চালু করুন</button><button id="tr-live-off">LIVE বন্ধ</button><button id="tr-panic" class="button-danger">🛑 জরুরি বন্ধ (সব পজিশন বন্ধ)</button></div></div>
-<details class="tr-more"><summary>🔑 API Key (আপনার নিজের Key)</summary><div id="tr-keys" class="notice" style="margin-bottom:10px">
-<div id="tr-key-state"><b>API Key</b></div>
-<div class="form-grid" style="margin-top:8px">
-<div class="field"><label>API Key</label><input id="tr-key-api" type="password" autocomplete="new-password" spellcheck="false"></div>
-<div class="field"><label>API Secret</label><input id="tr-key-secret" type="password" autocomplete="new-password" spellcheck="false"></div>
-</div>
-<div class="button-row" style="margin-top:8px"><button id="tr-key-save" class="button-primary">🔑 Key সংরক্ষণ</button><button id="tr-key-del" class="button-danger">Key মুছুন</button></div>
-<div class="small muted" style="margin-top:6px">এটা আপনার নিজের Key, শুধু বর্তমান Exchange ও মোডের জন্য। Key এনক্রিপ্ট হয়ে সার্ভারে থাকে; ব্রাউজারে ফেরত আসে না, অ্যাপের অ্যাডমিন-প্যানেল থেকেও দেখা যায় না। Key-তে Withdraw/Transfer অনুমতি বন্ধ রাখুন।</div>
-</div></details>
+<div class="small muted" style="margin:8px 0">🔑 API Key সেটআপ এখন <b>⚙ Settings</b>-এ আছে।</div>
 <div id="tr-warnings" class="warning" style="display:none;margin-bottom:10px"></div>
 <details class="tr-more"><summary>⚖️ আপনার ঝুঁকি-সীমা</summary><div id="tr-limits" class="notice" style="margin-bottom:10px">
 <div><b>আপনার ঝুঁকি-সীমা</b> <span class="small muted">(আপনি নিজে ঠিক করেন; 0 মানে সীমা নেই/বন্ধ)</span></div>
@@ -554,6 +546,26 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 <h3 style="font-size:14px;margin:16px 0 6px">সাম্প্রতিক ট্রিগার</h3><div id="alert-log"></div>
 </section>
 
+<section id="ip-whitelist" data-ws="dashboard" class="panel">
+<div class="section-head"><h2>🛡 VPS IP Whitelist</h2></div>
+<div class="button-row" style="align-items:center;flex-wrap:wrap"><code id="ipw-ip" style="font-size:18px;user-select:all">—</code><button id="ipw-copy" type="button" class="button-primary" disabled>Copy</button></div>
+<div id="ipw-msg" class="notice" style="margin:8px 0">IP দেখতে লগইন করুন।</div>
+<details class="tr-more"><summary>Binance setup guide</summary><ol style="margin:0;padding:0 14px 12px 32px"><li>Binance → Account → API Management → Create API।</li><li>Edit restrictions → “Restrict access to trusted IPs only” বেছে উপরের IP বসান।</li><li>“Enable Futures” চালু করুন। Withdraw চালু করবেন না।</li><li>Save করে Key ও Secret অ্যাপের ⚙ Settings → API Setup-এ দিন।</li></ol></details><details class="tr-more"><summary>Bybit setup guide</summary><ol style="margin:0;padding:0 14px 12px 32px"><li>Bybit → Profile → API → Create New Key → System-generated।</li><li>Read-Write বেছে “Only IPs with permission”-এ উপরের IP বসান।</li><li>Unified Trading-এর Orders ও Positions চালু করুন। Withdraw বা Transfer নয়।</li><li>Key ও Secret অ্যাপের ⚙ Settings → API Setup-এ দিন।</li></ol></details>
+</section>
+<section id="api-setup" data-ws="settings" class="panel" style="display:none">
+<div class="section-head"><h2>🔑 API Setup</h2></div>
+<div class="button-row" style="align-items:center;margin-bottom:8px"><label style="margin:0">মোড:</label><select id="api-env" style="width:auto"></select></div>
+<div id="tr-keys" class="notice" style="margin-bottom:10px">
+<div id="tr-key-state"><b>API Key</b></div>
+<div class="form-grid" style="margin-top:8px">
+<div class="field"><label>API Key</label><input id="tr-key-api" type="password" autocomplete="new-password" spellcheck="false"></div>
+<div class="field"><label>API Secret</label><input id="tr-key-secret" type="password" autocomplete="new-password" spellcheck="false"></div>
+</div>
+<div class="button-row" style="margin-top:8px"><button id="tr-key-save" class="button-primary">🔑 Key সংরক্ষণ</button><button id="tr-key-del" class="button-danger">Key মুছুন</button></div>
+<div class="small muted" style="margin-top:6px">এটা আপনার নিজের Key, শুধু বর্তমান Exchange ও মোডের জন্য। Key এনক্রিপ্ট হয়ে সার্ভারে থাকে; ব্রাউজারে ফেরত আসে না, অ্যাপের অ্যাডমিন-প্যানেল থেকেও দেখা যায় না। Key-তে Withdraw/Transfer অনুমতি বন্ধ রাখুন।</div>
+</div>
+<div id="api-msg" class="notice" style="display:none"></div>
+</section>
 <section id="settings" data-ws="settings" class="panel">
 <div class="section-head"><h2>Settings</h2></div>
 <div class="form-grid">
@@ -659,5 +671,6 @@ input,select,textarea{width:100%;background:var(--inp);border:1px solid var(--li
 <script src="crt-panel.js" defer></script>
 <script src="pump-panel.js" defer></script>
 <script src="about-lang.js" defer></script>
+<script src="ip-whitelist.js" defer></script>
 </body>
 </html>

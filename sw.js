@@ -26,7 +26,7 @@ const SHELL = [
   './mfa-ui.js',
   './crt-panel.js',
   './pump-panel.js',
-  './about-lang.js',
+  './about-lang.js', './ip-whitelist.js',
   './analysis.worker.js',
   './strategies.js',
   './backtest.js',
