@@ -1968,13 +1968,37 @@ ${chips('slp',[0.5,1,1.5,2])}${chips('tpr',[0,1,2,3])}${chips('risk',[0.25,0.5,1
 }
 
 /* ---------- Trade Panel ---------- */
+const VPS_TRADE='https://atbpro-trade.duckdns.org';   // '' করে দিলে সব আবার Supabase-এ যাবে
+const VPS_ACTIONS=['account','order','close','close_half','breakeven'];
+async function supaCall(payload){
+  const {data,error}=await sb.functions.invoke('trade',{body:payload});
+  if(error){ let m=error.message; try{ const j=await error.context.json(); if(j&&j.error) m=j.error; }catch(e){} throw new Error(m); }
+  return data;
+}
+async function vpsCall(payload){
+  if(!VPS_TRADE) return supaCall(payload);
+  const {data:{session}}=await sb.auth.getSession();
+  if(!session) throw new Error('আগে লগইন করুন');
+  const ac=new AbortController(), timer=setTimeout(()=>ac.abort(),25000);
+  let res, data;
+  try{
+    res=await fetch(VPS_TRADE,{method:'POST',signal:ac.signal,headers:{'Content-Type':'application/json',Authorization:'Bearer '+session.access_token,apikey:SB_KEY},body:JSON.stringify(payload)});
+    data=await res.json();
+  }catch(e){
+    // শুধু পড়ার অনুরোধ Supabase দিয়ে আবার চেষ্টা হয়। order/close নিজে থেকে আবার পাঠানো হয় না, নাহলে দুবার যেতে পারে
+    if(payload.action==='account') return supaCall(payload);
+    throw new Error('Server থেকে উত্তর আসেনি; কাজটা হয়েছে কিনা নিশ্চিত নয়। আবার চাপার আগে পজিশন দেখে নিন');
+  }finally{ clearTimeout(timer); }
+  if(!res.ok) throw new Error((data&&data.error)||('Server error '+res.status));
+  return data;
+}
 async function tradeCall(body){
   if(!sb||!user) throw new Error('আগে লগইন করুন');
   const payload=body.action==='whoami'?body:{ex:EX,...body};
-  // পরীক্ষা (শুধু Demo order): function database-এর কাছের অঞ্চলে (Frankfurt) চলে। header নয়, query parameter, যাতে CORS না আটকায়
-  const fn=(body.action==='order'&&body.env==='demo')?'trade?forceFunctionRegion=eu-central-1':'trade';
-  const {data,error}=await sb.functions.invoke(fn,{body:payload});
-  if(error){ let m=error.message; try{ const j=await error.context.json(); if(j&&j.error) m=j.error; }catch(e){} throw new Error(m); }
+  // Demo-র ট্রেডিং অনুরোধ যায় VPS server-এ; LIVE, Testnet, key ও admin অনুরোধ আগের মতো Supabase-এ
+  let data;
+  if(payload.env==='demo'&&VPS_ACTIONS.includes(payload.action)) data=await vpsCall(payload);
+  else data=await supaCall(payload);
   if(data&&data.error) throw new Error(data.error);
   // FIX: auto-journal on successful order
   if(body.action==='order' && data && data.ok && data.symbol){
