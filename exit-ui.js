@@ -32,7 +32,7 @@
   // ---- per-user exit levels (shown only when the server reports levels_supported) ----
   var DEF = { be_r: 1, partial_r: 1.5, partial_pct: 50, trail_r: 2 };
   var LIM = { be_r: [0.2, 5], partial_r: [0.3, 10], partial_pct: [10, 90], trail_r: [0.5, 20] };
-  var sel = { ex: 'bybit', env: 'demo' }, draft = {}, lvMsg = '';
+  var sel = (function (d) { try { var v = JSON.parse(localStorage.getItem('ctb-exit-sel')); if (v && /^(bybit|binance)$/.test(v.ex) && /^(demo|testnet|live)$/.test(v.env)) return v; } catch (e) {} return d; })({ ex: 'bybit', env: 'demo' }), draft = {}, lvMsg = '';
   var LT = {
     bn: { head: 'আপনার এক্সিট লেভেল', be_r: 'Break-even (R)', partial_r: 'আংশিক ক্লোজ (R)', partial_pct: 'ক্লোজ %', trail_r: 'Trailing শুরু (R)', save: 'সেভ', reset: 'ডিফল্টে ফেরত', range: 'সীমার বাইরে: ', order: 'Break-even আংশিক ক্লোজের চেয়ে বড় হতে পারবে না।', ask: 'নতুন ভ্যালু খোলা পজিশনেও সাথে সাথে প্রযোজ্য হবে; SL সরতে বা আংশিক ক্লোজ হতে পারে। সেভ করবেন?' },
     en: { head: 'Your exit levels', be_r: 'Break-even (R)', partial_r: 'Partial close (R)', partial_pct: 'Close %', trail_r: 'Trailing starts (R)', save: 'Save', reset: 'Reset to default', range: 'Out of range: ', order: 'Break-even cannot be above the partial close level.', ask: 'New values apply to open positions immediately; the stop may move or part may close. Save?' } };
@@ -155,7 +155,7 @@
         .then(function () { cb2.disabled = false; });
     };
     function sync() { sync2(); var r = (last.settings ? last.settings.rows : []).filter(function (q) { return q.ex === ex.value && q.env === env.value; })[0]; cb.checked = !!(r && r.enabled); }
-    ex.value = sel.ex; env.value = sel.env; ex.onchange = env.onchange = function () { sel.ex = ex.value; sel.env = env.value; lvMsg = ''; render(); }; sync();
+    ex.value = sel.ex; env.value = sel.env; ex.onchange = env.onchange = function () { sel.ex = ex.value; sel.env = env.value; try { localStorage.setItem('ctb-exit-sel', JSON.stringify(sel)); } catch (e) {} lvMsg = ''; render(); }; sync();
     cb.onchange = function () {
       if (cb.checked && env.value === 'live' && !window.confirm(x.liveNote)) { cb.checked = false; return; }
       cb.disabled = true; msg.textContent = x.saving;
