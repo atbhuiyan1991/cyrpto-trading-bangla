@@ -1900,7 +1900,7 @@ ${chips('slp',[0.5,1,1.5,2])}${chips('tpr',[0,1,2,3])}${chips('risk',[0.25,0.5,1
   function drawPos(){
     const box=$('sc-pos');
     if(!acc){ box.innerHTML='<div class="msg muted">পজিশন আনা হচ্ছে…</div>'; return; }
-    box.innerHTML=acc.positions.map(p=>`<div class="pos"><div class="row"><b>${safe(p.symbol)}</b><span class="fix ${p.amt>0?'green':'red'}">${p.amt>0?'Long':'Short'} ${Math.abs(p.amt)}</span><span class="fix ${p.pnl>=0?'green':'red'}">${fmtMoney(p.pnl)}</span></div><div class="row"><button type="button" data-act="close" data-s="${safe(p.symbol)}">Close</button><button type="button" data-act="close_half" data-s="${safe(p.symbol)}">50%</button>${EX==='bybit'?`<button type="button" data-act="breakeven" data-s="${safe(p.symbol)}">BE</button>`:''}</div></div>`).join('')||'<div class="msg muted">কোনো খোলা পজিশন নেই</div>';
+    box.innerHTML=acc.positions.map(p=>`<div class="pos"><div class="row"><b>${safe(p.symbol)}</b><span class="fix ${p.amt>0?'green':'red'}">${p.amt>0?'Long':'Short'} ${Math.abs(p.amt)}</span><span class="fix ${p.pnl>=0?'green':'red'}">${fmtMoney(p.pnl)}</span></div><div class="row"><button type="button" data-act="close" data-s="${safe(p.symbol)}">Close</button><button type="button" data-act="close_half" data-s="${safe(p.symbol)}">50%</button><button type="button" data-act="breakeven" data-s="${safe(p.symbol)}">BE</button></div></div>`).join('')||'<div class="msg muted">কোনো খোলা পজিশন নেই</div>';
     draw();
   }
   async function loadPrice(){
@@ -2104,7 +2104,7 @@ async function refreshTrade(silent){
     if(envNow!==trEnv()||exNow!==EX) return;
     balancesByEnv[exNow][envNow]=a.balance; balanceSyncReady=true; syncBalanceUI(); renderRiskWarnings(); syncJournalPnl();
     $('tr-bal').textContent=fmtMoney(a.balance); $('tr-avail').textContent=fmtMoney(a.available); $('tr-count').textContent=a.positions.length; overlayPositions=buildOverlayPositions(a.positions,envNow); dashAcctAt=Date.now(); syncOverlay(); renderDashSummary(); checkPositionAlerts(overlayPositions,EX+'|'+envNow); renderExposure();
-    $('tr-table').innerHTML=a.positions.map(p=>`<tr><td>${safe(p.symbol)}</td><td class="${p.amt>0?'green':'red'}">${p.amt>0?'Long':'Short'} ${Math.abs(p.amt)}</td><td>$${fmtPrice(p.entry)}</td><td>$${fmtPrice(p.mark)}</td><td class="${p.pnl>=0?'green':'red'}">${fmtMoney(p.pnl)}</td><td><button data-close-pos="${safe(p.symbol)}">Close</button> <button data-half-pos="${safe(p.symbol)}">50%</button>${EX==='bybit'?` <button data-be-pos="${safe(p.symbol)}">BE</button>`:''}</td></tr>`).join('')||'<tr><td colspan="6" class="empty">কোনো খোলা পজিশন নেই।</td></tr>';
+    $('tr-table').innerHTML=a.positions.map(p=>`<tr><td>${safe(p.symbol)}</td><td class="${p.amt>0?'green':'red'}">${p.amt>0?'Long':'Short'} ${Math.abs(p.amt)}</td><td>$${fmtPrice(p.entry)}</td><td>$${fmtPrice(p.mark)}</td><td class="${p.pnl>=0?'green':'red'}">${fmtMoney(p.pnl)}</td><td><button data-close-pos="${safe(p.symbol)}">Close</button> <button data-half-pos="${safe(p.symbol)}">50%</button> <button data-be-pos="${safe(p.symbol)}">BE</button></td></tr>`).join('')||'<tr><td colspan="6" class="empty">কোনো খোলা পজিশন নেই।</td></tr>';
     const hadErr=trFails>0; trFails=0; $('tr-updated').textContent='শেষ আপডেট: '+new Date().toLocaleTimeString();
     if(!silent||hadErr) trMsg(hadErr?'আবার সংযুক্ত।':'আপডেট হয়েছে।');
   }catch(e){

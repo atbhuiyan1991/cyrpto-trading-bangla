@@ -20,7 +20,7 @@
       'অ্যাকাউন্ট লগইন, ব্যাকআপ ও রিস্টোর, বাংলা ও ইংরেজি ইন্টারফেস',
       'সাইটের লগইনে ঐচ্ছিক দুই-ধাপ যাচাই (2FA), Authenticator অ্যাপ দিয়ে',
       'Dynamic Exit: নিজের মতো বদলানো যায় এমন Break-even ও আংশিক ক্লোজ লেভেল এবং ঐচ্ছিক Trailing Stop, সাইটের অর্ডারে, আর চাইলে Bybit বা Binance-এ খোলা ট্রেডেও',
-      'Scalp প্যানেল: হাতে এক ট্যাপে অর্ডার, সাথে Close ও 50% Close (Break-even বোতাম Bybit-এ)',
+      'Scalp প্যানেল: হাতে এক ট্যাপে অর্ডার, সাথে Close, 50% Close ও Break-even (Bybit ও Binance)',
       'অর্ডারে ঝুঁকি-সীমা, যেমন দৈনিক ক্ষতি, খোলা পজিশন, Leverage ও অর্ডারের আকার',
       'Settings-এ API Setup, সাথে Bybit ও Binance-এর IP Whitelist নির্দেশিকা']],
     ['.about-how li', [
