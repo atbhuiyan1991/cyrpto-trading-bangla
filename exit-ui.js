@@ -11,7 +11,7 @@
   var POLL_MS = 15000, root = null, shownLang = '', last = { rows: [], closed: [], events: [], settings: null, adopt: [], trail: null, marks: {}, err: '' };
 
   var I = {
-    bn: { title: 'Dynamic Exit — স্ট্যাটাস', adopt: ' এক্সচেঞ্জে খোলা ট্রেডও সামলাবে (শুধু Bybit)', adoptAsk: 'Bybit-এ সরাসরি খোলা ট্রেডেও SL সরানো ও ৫০% ক্লোজ হবে (dry-run ছাড়া)। SL থাকা আর লাভ +1R-এর কম হতে হবে। চালু করবেন?', login: 'অটো-এক্সিট দেখতে আগে লগইন করুন।', unknown: 'ম্যানেজারের অবস্থা আনা যায়নি', mOff: 'ম্যানেজার: বন্ধ (গ্লোবাল সুইচ)', mDry: 'ম্যানেজার: চালু (শুধু পরীক্ষামূলক Dry-run, কিছু সরায় না)', mOn: 'ম্যানেজার: চালু', uOn: 'আপনার অটো-এক্সিট: চালু', uOff: 'আপনার অটো-এক্সিট: বন্ধ', lastWork: 'শেষ কাজ',
+    bn: { title: 'Dynamic Exit — স্ট্যাটাস', adopt: ' এক্সচেঞ্জে খোলা ট্রেডও সামলাবে (Bybit ও Binance)', adoptAsk: 'এক্সচেঞ্জে সরাসরি খোলা ট্রেডেও SL সরানো ও ৫০% ক্লোজ হবে (dry-run ছাড়া)। SL থাকা আর লাভ +1R-এর কম হতে হবে। চালু করবেন?', login: 'অটো-এক্সিট দেখতে আগে লগইন করুন।', unknown: 'ম্যানেজারের অবস্থা আনা যায়নি', mOff: 'ম্যানেজার: বন্ধ (গ্লোবাল সুইচ)', mDry: 'ম্যানেজার: চালু (শুধু পরীক্ষামূলক Dry-run, কিছু সরায় না)', mOn: 'ম্যানেজার: চালু', uOn: 'আপনার অটো-এক্সিট: চালু', uOff: 'আপনার অটো-এক্সিট: বন্ধ', lastWork: 'শেষ কাজ',
       exch: 'এক্সচেঞ্জ', auto: ' অটো-এক্সিট চালু (BE → ৫০% → ট্রেইলিং)', liveNote: 'Live Auto-Exit আসল পজিশনের Stop Loss সরায় ও আংশিক ক্লোজ করে। নিচের বাড়তি অপশন চালু না করলে শুধু এই সাইটের অর্ডার দেখে।', saving: 'সংরক্ষণ হচ্ছে…', saved: 'সংরক্ষিত', failed: 'ব্যর্থ: ', needLogin: 'আগে লগইন করুন',
       noPos: 'কোনো খোলা পজিশনের এক্সিট স্টেট নেই। (নতুন অর্ডারের পর এখানে দেখা যাবে।)', recent: 'সাম্প্রতিক বন্ধ পজিশন', journal: 'Exit জার্নাল (কারণসহ)', loadErr: 'তথ্য আনা যায়নি', noPrice: '— (মূল্য আনা যায়নি)',
       kCur: 'Current R', kStage: 'Exit Stage', kEntry: 'Entry (fill) / মূল SL / R', kLev: 'লেভেল (BE · +1R · +1.5R · +2R)', kBE: 'Break Even', kPT: 'Partial Profit', kTr: 'Trailing SL', kSL: 'এক্সচেঞ্জে SL (শেষ যাচাইকৃত)', kRv: 'Strong Reversal', kQty: 'অবশিষ্ট পরিমাণ', kAct: 'শেষ Exit Action', kHealth: 'Exit Manager Health', trOff: '— (বন্ধ বা অপেক্ষায়)',
@@ -20,7 +20,7 @@
       pt: { none: 'অপেক্ষায়', pending: 'চলছে (যাচাই বাকি)', done: 'সম্পন্ন', skipped_min_qty: 'বাদ — এক্সচেঞ্জের ন্যূনতম পরিমাণ', failed: 'ব্যর্থ' },
       rv: { none: 'বন্ধ/অপেক্ষায়', watching: 'পর্যবেক্ষণ', triggered: 'ট্রিগার — ক্লোজ চলছে', closed: 'ক্লোজ সম্পন্ন', failed: 'ক্লোজ ব্যর্থ' },
       ago: ['সেকেন্ড আগে', 'মিনিট আগে', 'ঘণ্টা আগে', 'দিন আগে'], dry: '[Dry-run] ' },
-    en: { title: 'Dynamic Exit — Status', adopt: ' Also manage trades opened on the exchange (Bybit only)', adoptAsk: 'Trades opened directly on Bybit will also get SL moves and a 50% close (no dry-run). They need a stop-loss and profit below +1R. Turn on?', login: 'Log in to see Auto-Exit.', unknown: 'Manager status unavailable', mOff: 'Manager: OFF (global switch)', mDry: 'Manager: ON (Dry-run only, moves nothing)', mOn: 'Manager: ON', uOn: 'Your Auto-Exit: ON', uOff: 'Your Auto-Exit: OFF', lastWork: 'Last action',
+    en: { title: 'Dynamic Exit — Status', adopt: ' Also manage trades opened on the exchange (Bybit and Binance)', adoptAsk: 'Trades opened directly on the exchange will also get SL moves and a 50% close (no dry-run). They need a stop-loss and profit below +1R. Turn on?', login: 'Log in to see Auto-Exit.', unknown: 'Manager status unavailable', mOff: 'Manager: OFF (global switch)', mDry: 'Manager: ON (Dry-run only, moves nothing)', mOn: 'Manager: ON', uOn: 'Your Auto-Exit: ON', uOff: 'Your Auto-Exit: OFF', lastWork: 'Last action',
       exch: 'Exchange', auto: ' Auto-Exit on (BE → 50% → trailing)', liveNote: 'Live Auto-Exit moves stop-losses and closes part of real positions. It only manages orders from this site unless the extra option below is on.', saving: 'Saving…', saved: 'Saved', failed: 'Failed: ', needLogin: 'Log in first',
       noPos: 'No open position has exit state yet. (It appears here after a new order.)', recent: 'Recently closed positions', journal: 'Exit journal (with reasons)', loadErr: 'Could not load data', noPrice: '— (price unavailable)',
       kCur: 'Current R', kStage: 'Exit stage', kEntry: 'Entry (fill) / original SL / R', kLev: 'Levels (BE · +1R · +1.5R · +2R)', kBE: 'Break-even', kPT: 'Partial profit', kTr: 'Trailing SL', kSL: 'SL on exchange (last verified)', kRv: 'Strong reversal', kQty: 'Remaining quantity', kAct: 'Last exit action', kHealth: 'Exit manager health', trOff: '— (off, or waiting)',
@@ -144,12 +144,12 @@
     cb.type = 'checkbox'; cb.disabled = !loggedIn; lab.appendChild(cb); lab.appendChild(document.createTextNode(x.auto));
     var cb2 = el('input'), lab2 = el('label'); cb2.type = 'checkbox'; lab2.appendChild(cb2); lab2.appendChild(document.createTextNode(x.adopt));
     function sync2() { var on = (last.settings ? last.settings.rows : []).some(function (q) { return q.ex === ex.value && q.env === env.value && q.enabled; });
-      cb2.checked = last.adopt.some(function (q) { return q.env === env.value && q.adopt_external; }) && ex.value === 'bybit';
-      cb2.disabled = !loggedIn || ex.value !== 'bybit' || !on; }
+      cb2.checked = last.adopt.some(function (q) { return (q.ex || 'bybit') === ex.value && q.env === env.value && q.adopt_external; });
+      cb2.disabled = !loggedIn || !on; }
     cb2.onchange = function () {
       if (cb2.checked && !window.confirm(x.adoptAsk)) { cb2.checked = false; return; }
       cb2.disabled = true; msg.textContent = x.saving;
-      api('/functions/v1/exit-adopt', { method: 'POST', body: JSON.stringify({ action: 'set', env: env.value, adopt: cb2.checked }) })
+      api('/functions/v1/exit-adopt', { method: 'POST', body: JSON.stringify({ action: 'set', ex: ex.value, env: env.value, adopt: cb2.checked }) })
         .then(function () { msg.textContent = x.saved; return refresh(); })
         .catch(function (e) { msg.textContent = x.failed + (e.message === 'login' ? x.needLogin : e.message); cb2.checked = !cb2.checked; })
         .then(function () { cb2.disabled = false; });
