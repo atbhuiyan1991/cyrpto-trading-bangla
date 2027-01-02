@@ -26,6 +26,26 @@
 | ভাষা | বাংলা ও ইংরেজি (`i18n.js`) |
 | অ্যাকাউন্ট | লগইন/রেজিস্টার (Supabase), দুই-ধাপ যাচাই (2FA), ট্রেডিং অ্যাক্সেস অনুমোদন, অ্যাডমিন প্যানেল |
 
+## যেভাবে কাজ করে
+
+1. লগইন করে Settings → API Setup-এ নিজের exchange API key দিন। Withdraw ও Transfer অনুমতি বন্ধ রাখুন।
+2. আগে testnet বা demo-তে অনুশীলন করুন।
+3. Coin, দিক, risk ও Stop Loss ঠিক করে নিজে order দিন। Scalp প্যানেল থেকেও দেওয়া যায়।
+4. Close, 50% Close ও Break-even (Bybit ও Binance) হাতে চালানো যায়। Binance Break-even এখনো শুধু testnet-এ (server দিয়ে) চলে, LIVE-এ নয়।
+5. Dynamic Exit চালু থাকলে break-even, আংশিক ক্লোজ ও trailing নিজে চলে।
+
+## সিস্টেমের গঠন
+
+| অংশ | কোথায় চলে | কাজ |
+|---|---|---|
+| Web app (PWA) | GitHub Pages | ইন্টারফেস |
+| Auth, Database, Admin | Supabase | লগইন, তথ্য, অনুমোদন |
+| Trade server | VPS (Docker) | demo ও testnet order |
+| Exit worker | VPS (Docker) | demo ও testnet-এর exit |
+| LIVE order ও exit | Supabase Edge Functions | VPS-এ সরানো বাকি |
+
+LIVE সরানোর আগে বাকি: server-এর IP exchange key-তে whitelist করা এবং পুরো যাচাই।
+
 ## ATB কৌশল (SMC Sequence)
 
 শুধু অল্টকয়েন স্ক্যান হয় (BTC, ETH, স্টেবল ও র‍্যাপড কয়েন বাদ)। প্রতিটি ধাপ পূরণ হলে তবেই **VALID SETUP**:
@@ -74,14 +94,15 @@
 
 ## Dynamic Exit (অটো-এক্সিট)
 
-Supabase-এর `exit-manager` ফাংশন ব্রাউজার বন্ধ থাকলেও প্রতি মিনিটে পজিশন দেখে। ধাপ: **+1R** এ SL → Entry (Break-even, এক্সচেঞ্জ থেকে যাচাই করে), **+1.5R** এ ৫০% reduce-only ক্লোজ, **+2R** থেকে Hybrid Trailing (structure + ATR)। এগুলো ডিফল্ট মান। মূল Initial SL ও R কখনো বদলায় না। Strong Reversal Exit বর্তমানে বন্ধ।
+ব্রাউজার বন্ধ থাকলেও কাজ করে। Demo ও testnet পজিশন VPS worker কয়েক সেকেন্ড পরপর দেখে; LIVE পজিশন Supabase-এর `exit-manager` প্রতি মিনিটে দেখে। ধাপ: **+1R** এ SL → Entry (Break-even, এক্সচেঞ্জ থেকে যাচাই করে), **+1.5R** এ ৫০% reduce-only ক্লোজ, **+2R** থেকে Hybrid Trailing (structure + ATR)। এগুলো ডিফল্ট মান। মূল Initial SL ও R কখনো বদলায় না। Strong Reversal Exit বর্তমানে বন্ধ।
 
 - **নিজের লেভেল:** প্রতি ইউজার প্যানেল থেকে Break-even (0.2–5R), আংশিক ক্লোজ (0.3–10R), ক্লোজের পরিমাণ (10–90%) ও Trailing শুরু (0.5–20R) বদলাতে পারেন।
 - **Trailing (অ্যাডমিন):** অ্যাডমিন সাইট থেকে চালু বা বন্ধ করেন এবং দূরত্ব (0.5–2 × ATR, ৫ মিনিট) ঠিক করেন। এটি সবার জন্য প্রযোজ্য। দূরত্বের মান ব্যাকটেস্টে যাচাই করা হয়নি।
 
 - প্রতি ইউজারের নিজের opt-in সুইচ (সাইটের "Dynamic Exit" প্যানেল), **Demo ও Live** দুটোতেই। Live-এ আসল অর্ডার যায়। Binance ডিফল্টে বন্ধ।
-- **এক্সচেঞ্জে খোলা ট্রেড (শুধু Bybit, One-way):** আলাদা অপশন চালু করলে `exit-adopt` ফাংশন সেগুলো তুলে নেয়। SL লসের দিকে থাকতে হবে এবং লাভ +1R-এর কম হতে হবে।
-- ব্যর্থ হলে বিদ্যমান SL অক্ষত থাকে; প্রতিটি কাজের কারণ সার্ভারের জার্নালে (`position_events`) থাকে ও প্যানেলে দেখা যায়।
+- **এক্সচেঞ্জে খোলা ট্রেড (Bybit ও Binance, One-way):** আলাদা অপশন চালু করলে `exit-adopt` ফাংশন সেগুলো তুলে নেয়। SL লসের দিকে থাকতে হবে এবং লাভ +1R-এর কম হতে হবে।
+- **খোলা পজিশনে পরিমাণ বাড়াবেন না।** বাড়ালে অটো-এক্সিট থেমে যায়, শুধু exchange-এর SL থাকে।
+- ব্যর্থ হলে বিদ্যমান SL রাখার চেষ্টা করা হয়; প্রতিটি কাজের কারণ সার্ভারের জার্নালে (`position_events`) থাকে ও প্যানেলে দেখা যায়।
 
 ## দুই-ধাপ যাচাই (2FA)
 
@@ -104,6 +125,13 @@ mfa-ui.js                                                    দুই-ধাপ
 ```
 
 ফ্রন্টএন্ড সম্পূর্ণ স্ট্যাটিক (কোনো বিল্ড স্টেপ নেই)। ডেটা Binance ও Bybit-এর পাবলিক API থেকে আসে। ট্রেড, অ্যাকাউন্ট ও অ্যালার্ট Supabase Edge Functions দিয়ে চলে।
+
+## ঝুঁকি সতর্কতা
+
+- Leverage-এর কারণে খুব দ্রুত পুরো মূলধন হারাতে পারেন।
+- Stop Loss থাকলেও slippage বা price gap-এ বেশি ক্ষতি বা liquidation হতে পারে।
+- Server, internet, exchange বা সফটওয়্যারের ত্রুটিতে order ও exit দেরি হতে বা ব্যর্থ হতে পারে।
+- Signal ও alert বিনিয়োগ পরামর্শ নয়। অতীত ফলাফল ভবিষ্যতের নিশ্চয়তা নয়।
 
 ## লোকালি চালানো
 
