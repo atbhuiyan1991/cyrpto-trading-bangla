@@ -150,5 +150,11 @@ Service Worker শুধু `localhost` বা HTTPS-এ কাজ করে।
 
 ## লাইসেন্স ও ক্রেডিট
 
-- চার্ট ওভারলের জন্য [Lightweight Charts](https://github.com/tradingview/lightweight-charts) (Apache-2.0) ভেন্ডর করা আছে। লাইসেন্স: `LIGHTWEIGHT-CHARTS-LICENSE.txt`।
-- Founder: Abu Talab Bhuiyan
+**Copyright (c) 2026 Md Abu Talab Bhuiyan. All rights reserved.**
+
+এই সফটওয়্যার ও এর source code মালিকানাধীন (proprietary), open source নয়। আগে লিখিত অনুমতি ছাড়া পুরো বা আংশিক copy, পরিবর্তন, বিতরণ, sublicense, বিক্রি বা host করার অনুমতি নেই। পূর্ণ শর্ত: [`LICENSE`](LICENSE)।
+
+Third-party অংশগুলো তাদের নিজ নিজ লাইসেন্সের অধীনে থাকে।
+
+- চার্ট ওভারলের জন্য [Lightweight Charts](https://github.com/tradingview/lightweight-charts) (Apache-2.0) ভেন্ডর করা আছে। লাইসেন্স: [`LIGHTWEIGHT-CHARTS-LICENSE.txt`](LIGHTWEIGHT-CHARTS-LICENSE.txt)।
+- Founder: Md Abu Talab Bhuiyan
